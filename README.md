@@ -38,10 +38,17 @@
 - [World Properties & Interaction v0.9: свойства, закономерности и возможности](docs/WORLD_PROPERTIES.md)
 - [Interaction Resolution v1.0: интерпретация замыслов и проверка последствий](docs/INTERACTION_RESOLUTION.md)
 - [Discovery & Evolution of World Laws v1.1: открытия, технологии и изменяемые законы](docs/WORLD_LAWS_EVOLUTION.md)
+- [Knowledge & Research v1.2 — проектная модель знаний NPC](docs/KNOWLEDGE_RESEARCH_MODEL.md)
+- [Agent Reasoning & Open Planning v1.3 — проектная модель мышления NPC](docs/AGENT_REASONING_PLANNING.md)
+- [Minimal Simulation Contracts v1.4 — проверяемые контракты](docs/PROTOTYPE_SIMULATION_CONTRACTS.md)
+- [«Старая переправа» — точная предлагаемая конфигурация первого сценария](docs/OLD_CROSSING_PROTOTYPE_SPEC.md)
+- [Prototype Readiness — этапы и проверка готовности к реализации](docs/PROTOTYPE_READINESS.md)
 - [MVP и критерии готовности](docs/MVP.md)
 - [Принятые решения и гипотезы](docs/DECISIONS.md)
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
 - [Адаптивная симуляция и тепловой след](docs/ADAPTIVE_SIMULATION.md)
+
+**Перед первым прототипом:** новые пять документов — рабочая спецификация и инженерные рекомендации, **не новые утверждённые архитектурные решения**. Последнее явно принятое решение — D-032. Rust-код не начат; перед его созданием отдельно предупреждаем.
 
 **Важно:** документация различает согласованные принципы и технические гипотезы. Rust выбран как направление; библиотеки, способы хранения и интерфейс ещё могут измениться.
 
