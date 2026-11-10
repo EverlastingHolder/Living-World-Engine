@@ -26,7 +26,8 @@
 
 - [Видение и игровые принципы](docs/VISION.md)
 - [Предварительная архитектура](docs/ARCHITECTURE.md)
-- [World Model v0.1: сущности и композиция](docs/WORLD_MODEL.md)
+- [World Model: сущности, пространство и физическое состояние](docs/WORLD_MODEL.md)
+- [Action & Event Model v0.4: намерения, попытки и последствия](docs/ACTION_EVENT_MODEL.md)
 - [MVP и критерии готовности](docs/MVP.md)
 - [Принятые решения и гипотезы](docs/DECISIONS.md)
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
