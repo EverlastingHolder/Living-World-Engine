@@ -28,6 +28,8 @@
 
 **Инженерная подготовка (без Rust-кода):** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические предложения, не новые принятые D-решения.
 
+**M0 подготовлен:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Все эти файлы — спецификации и данные **до** начала Rust-кода; прогоны NPC и тесты движка ещё не проводились.
+
 
 - [Видение и игровые принципы](docs/VISION.md)
 - [Предварительная архитектура](docs/ARCHITECTURE.md)

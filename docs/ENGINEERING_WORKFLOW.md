@@ -2,6 +2,8 @@
 
 **Статус:** рабочий процесс, не новое архитектурное решение. Проект на стадии документации. Как уже зафиксировано в [PROTOTYPE_READINESS.md](PROTOTYPE_READINESS.md), **до начала Rust-кода надо отдельно предупредить пользователя и согласовать старт**.
 
+**M0:** спецификация и reference fixture подготовлены, см. [M0_REVIEW.md](M0_REVIEW.md) и [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md). Это допуск к обсуждению M1, не авторизация писать код; матрица будущих тестов — [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md).
+
 ## Разделение источников
 
 - `AGENTS.md` — короткие долговременные правила для Codex.

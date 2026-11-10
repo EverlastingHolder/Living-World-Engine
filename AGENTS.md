@@ -21,6 +21,7 @@ The Old Crossing prototype is a **test scenario**, not a scripted quest with a m
 - Architecture/state and actions: `docs/ARCHITECTURE.md`, `docs/ENGINE_ARCHITECTURE.md`, and affected domain docs.
 - Rust or repository changes: `docs/RUST_GUIDELINES.md`, `docs/REPOSITORY_STRUCTURE.md`.
 - Prototype: `docs/PROTOTYPE_READINESS.md`, `docs/PROTOTYPE_SIMULATION_CONTRACTS.md`, `docs/OLD_CROSSING_PROTOTYPE_SPEC.md`.
+- M0 baseline for the first simulator: `docs/M0_IMPLEMENTATION_CONTRACT.md`, `docs/M0_ACCEPTANCE_MATRIX.md`, `docs/M0_REVIEW.md`, `scenarios/old_crossing/fixture.v0.json`. These refine the prototype proposal without overriding D-001–D-032.
 - Task procedure: `docs/ENGINEERING_WORKFLOW.md`; significant updates: `docs/PROJECT_LOG.md`.
 
 Do not reread all specifications for a small typo. Accepted D-decisions outrank unapproved implementation sketches. Surface contradictory requirements rather than silently redefining them.

@@ -1,0 +1,348 @@
+{
+  "schema_version": "lwe.old_crossing.fixture.v0",
+  "fixture_version": "0.1.0",
+  "status": "M0 reference data; not executable",
+  "simulation": {
+    "start_minute": 0,
+    "common_snapshot_minute": 120,
+    "first_branch_input_minute": 121,
+    "comparison_end_minute": 4320,
+    "clock_unit": "game_minute",
+    "law_mode": "baseline_v0",
+    "rng_algorithm": "splitmix64_v1",
+    "rng_state_hex_at_t0": "0000000001352BB6",
+    "rng_draws_at_t0": 0
+  },
+  "locations": [
+    {
+      "id": "A",
+      "name": "Западная деревня"
+    },
+    {
+      "id": "B",
+      "name": "Восточная деревня"
+    },
+    {
+      "id": "F",
+      "name": "Лес и старый склад"
+    }
+  ],
+  "routes": [
+    {
+      "id": "ROUTE_AB",
+      "from": "A",
+      "to": "B",
+      "bidirectional": true,
+      "duration_minutes": 30,
+      "requires": {
+        "object_id": "BRIDGE",
+        "min_condition": 80
+      }
+    },
+    {
+      "id": "ROUTE_AF",
+      "from": "A",
+      "to": "F",
+      "bidirectional": true,
+      "duration_minutes": 120
+    },
+    {
+      "id": "ROUTE_FB",
+      "from": "F",
+      "to": "B",
+      "bidirectional": true,
+      "duration_minutes": 180
+    }
+  ],
+  "structures": [
+    {
+      "id": "BRIDGE",
+      "kind": "bridge",
+      "condition": 40,
+      "max_condition": 100,
+      "spans_route_id": "ROUTE_AB"
+    }
+  ],
+  "actors": [
+    {
+      "id": "N1",
+      "name": "Рута",
+      "kind": "npc",
+      "location_id": "A",
+      "role_hint": "builder",
+      "initial_interest_tags": [
+        "income",
+        "reliability"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "N2",
+      "name": "Дан",
+      "kind": "npc",
+      "location_id": "A",
+      "role_hint": "grain_trader",
+      "initial_interest_tags": [
+        "income",
+        "trade"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "N3",
+      "name": "Фар",
+      "kind": "npc",
+      "location_id": "A",
+      "role_hint": "carrier",
+      "initial_interest_tags": [
+        "income",
+        "logistics"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "N4",
+      "name": "Ена",
+      "kind": "npc",
+      "location_id": "F",
+      "role_hint": "woodcutter",
+      "initial_interest_tags": [
+        "income",
+        "wood_supply"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "N5",
+      "name": "Лир",
+      "kind": "npc",
+      "location_id": "B",
+      "role_hint": "resident",
+      "initial_interest_tags": [
+        "need_grain",
+        "market_access"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "N6",
+      "name": "Оса",
+      "kind": "npc",
+      "location_id": "B",
+      "role_hint": "resident",
+      "initial_interest_tags": [
+        "need_grain",
+        "community"
+      ],
+      "autonomous_decisions": true
+    },
+    {
+      "id": "P",
+      "name": "Игрок",
+      "kind": "player",
+      "location_id": "A",
+      "role_hint": "player",
+      "initial_interest_tags": [],
+      "autonomous_decisions": false
+    }
+  ],
+  "stock_lots": [
+    {
+      "id": "LOT_N1_WOOD",
+      "resource": "wood",
+      "quantity": 2,
+      "holder_id": "N1",
+      "legal_owner_id": "N1"
+    },
+    {
+      "id": "LOT_N1_COIN",
+      "resource": "coin",
+      "quantity": 4,
+      "holder_id": "N1",
+      "legal_owner_id": "N1"
+    },
+    {
+      "id": "LOT_N2_GRAIN",
+      "resource": "grain",
+      "quantity": 8,
+      "holder_id": "N2",
+      "legal_owner_id": "N2"
+    },
+    {
+      "id": "LOT_N2_COIN",
+      "resource": "coin",
+      "quantity": 12,
+      "holder_id": "N2",
+      "legal_owner_id": "N2"
+    },
+    {
+      "id": "LOT_N3_WOOD",
+      "resource": "wood",
+      "quantity": 1,
+      "holder_id": "N3",
+      "legal_owner_id": "N3"
+    },
+    {
+      "id": "LOT_N3_COIN",
+      "resource": "coin",
+      "quantity": 9,
+      "holder_id": "N3",
+      "legal_owner_id": "N3"
+    },
+    {
+      "id": "LOT_N4_WOOD",
+      "resource": "wood",
+      "quantity": 6,
+      "holder_id": "N4",
+      "legal_owner_id": "N4"
+    },
+    {
+      "id": "LOT_N4_COIN",
+      "resource": "coin",
+      "quantity": 5,
+      "holder_id": "N4",
+      "legal_owner_id": "N4"
+    },
+    {
+      "id": "LOT_N5_GRAIN",
+      "resource": "grain",
+      "quantity": 1,
+      "holder_id": "N5",
+      "legal_owner_id": "N5"
+    },
+    {
+      "id": "LOT_N5_COIN",
+      "resource": "coin",
+      "quantity": 12,
+      "holder_id": "N5",
+      "legal_owner_id": "N5"
+    },
+    {
+      "id": "LOT_N6_GRAIN",
+      "resource": "grain",
+      "quantity": 2,
+      "holder_id": "N6",
+      "legal_owner_id": "N6"
+    },
+    {
+      "id": "LOT_N6_COIN",
+      "resource": "coin",
+      "quantity": 4,
+      "holder_id": "N6",
+      "legal_owner_id": "N6"
+    },
+    {
+      "id": "LOT_P_WOOD",
+      "resource": "wood",
+      "quantity": 3,
+      "holder_id": "P",
+      "legal_owner_id": "P"
+    },
+    {
+      "id": "LOT_P_COIN",
+      "resource": "coin",
+      "quantity": 10,
+      "holder_id": "P",
+      "legal_owner_id": "P"
+    }
+  ],
+  "initial_private_beliefs": [
+    {
+      "owner_id": "N1",
+      "subject_id": "BRIDGE",
+      "predicate": "condition_impaired",
+      "value": true,
+      "source_kind": "direct_observation",
+      "source_id": "BRIDGE",
+      "observed_at_minute": -60
+    },
+    {
+      "owner_id": "N2",
+      "subject_id": "BRIDGE",
+      "predicate": "condition_impaired",
+      "value": true,
+      "source_kind": "report",
+      "source_id": "N1",
+      "observed_at_minute": -30
+    },
+    {
+      "owner_id": "N3",
+      "subject_id": "ROUTE_AF",
+      "predicate": "route_known",
+      "value": true,
+      "source_kind": "past_travel",
+      "source_id": "ROUTE_AF",
+      "observed_at_minute": -600
+    },
+    {
+      "owner_id": "N3",
+      "subject_id": "ROUTE_FB",
+      "predicate": "route_known",
+      "value": true,
+      "source_kind": "past_travel",
+      "source_id": "ROUTE_FB",
+      "observed_at_minute": -600
+    },
+    {
+      "owner_id": "N4",
+      "subject_id": "LOT_N4_WOOD",
+      "predicate": "self_stock",
+      "value": 6,
+      "source_kind": "self_inventory",
+      "source_id": "N4",
+      "observed_at_minute": 0
+    },
+    {
+      "owner_id": "N5",
+      "subject_id": "BRIDGE",
+      "predicate": "route_passable",
+      "value": true,
+      "source_kind": "old_report",
+      "source_id": "PRE_FLOOD_TRAVELER",
+      "observed_at_minute": -720
+    },
+    {
+      "owner_id": "N6",
+      "subject_id": "LOT_N6_GRAIN",
+      "predicate": "self_stock",
+      "value": 2,
+      "source_kind": "self_inventory",
+      "source_id": "N6",
+      "observed_at_minute": 0
+    }
+  ],
+  "prehistory": [
+    {
+      "id": "H1",
+      "at_minute": -360,
+      "kind": "physical_damage",
+      "target_id": "BRIDGE",
+      "cause": "natural_flood",
+      "condition_before": 100,
+      "condition_after": 40
+    }
+  ],
+  "repair_calibration": {
+    "subject_id": "BRIDGE",
+    "stage_count": 2,
+    "checkpoint_minutes": 60,
+    "checkpoints_per_stage": 4,
+    "wood_cost_per_checkpoint": [
+      1,
+      1,
+      1,
+      0
+    ],
+    "condition_gain_per_checkpoint": 5,
+    "condition_threshold_to_start_next_stage": 60,
+    "max_condition": 100,
+    "work_requires_actor_present": true
+  },
+  "expected_initial_totals_assert_only": {
+    "wood": 12,
+    "grain": 11,
+    "coin": 56
+  },
+  "initial_active_works": [],
+  "initial_scheduled_external_commands": []
+}
