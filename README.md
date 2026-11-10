@@ -34,6 +34,7 @@
 - [Agent Identity v0.7: личность, ценности, амбиции и долгосрочные цели](docs/AGENT_IDENTITY.md)
 - [Agent Creativity v0.8: изобретательность NPC и новые планы](docs/AGENT_CREATIVITY.md)
 - [Open-ended World Interaction: свобода замысла и законы мира](docs/OPEN_ENDED_WORLD.md)
+- [World Properties & Interaction v0.9: свойства, закономерности и возможности](docs/WORLD_PROPERTIES.md)
 - [MVP и критерии готовности](docs/MVP.md)
 - [Принятые решения и гипотезы](docs/DECISIONS.md)
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
