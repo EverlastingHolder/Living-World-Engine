@@ -29,6 +29,7 @@
 - [World Model: сущности, пространство и физическое состояние](docs/WORLD_MODEL.md)
 - [Action & Event Model v0.4: намерения, попытки и последствия](docs/ACTION_EVENT_MODEL.md)
 - [Simulation Time v0.5: игровое время, расписание и прерывания](docs/SIMULATION_TIME.md)
+- [Agent Decision Model v0.6: алгоритмический интеллект NPC и опциональная LLM](docs/AGENT_DECISION_MODEL.md)
 - [MVP и критерии готовности](docs/MVP.md)
 - [Принятые решения и гипотезы](docs/DECISIONS.md)
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
