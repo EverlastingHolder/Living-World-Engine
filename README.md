@@ -26,6 +26,9 @@
 
 ## Документация
 
+**Инженерная подготовка (без Rust-кода):** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические предложения, не новые принятые D-решения.
+
+
 - [Видение и игровые принципы](docs/VISION.md)
 - [Предварительная архитектура](docs/ARCHITECTURE.md)
 - [World Model: сущности, пространство и физическое состояние](docs/WORLD_MODEL.md)
