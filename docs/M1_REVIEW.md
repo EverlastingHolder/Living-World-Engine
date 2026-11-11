@@ -10,7 +10,7 @@
 | C2, competing purchase requests | Partial | `distinct_same_time_requests_contending_for_one_lot_commit_only_the_first_transfer` verifies one commit and conserved quantity for two different same-time request IDs contending for one lot. M1 supports only the modeled, authorized possession transfer; it does not implement trade, consent negotiation, or a purchase law, which remain M2. |
 | C3–C5, repair, private information propagation, negotiation | Deferred | Long-running work, NPC knowledge/reasoning, and trade semantics are outside M1. |
 | C6, reproducibility | Covered for implemented M1 operations | Ordered `Submit`/`AdvanceTo` trace, deterministic scheduler and RNG state, canonical facts, snapshot round trip, and `two_snapshot_load_continue_cycles_match_uninterrupted_run_and_replay`. |
-| C7, save/load during work and beliefs | Partial | M1 preserves transit, fixture-initial private beliefs, ordered queue, RNG, request ledger, trace and diagnostics. It rejects active-work state; generated beliefs and work checkpoints are not implemented. |
+| C7, save/load during work and beliefs | Partial | M1 preserves transit, immutable initial private data, independently stored current opaque agent-private payloads, ordered queue, RNG, request ledger, trace and diagnostics. Current payloads can differ from fixture initialization and are restored by actor key. M1 does not interpret or update beliefs; active work and work checkpoints remain unsupported. |
 | C8, unsupported construction proposal | Covered for unsupported effects | `unsupported_effect_is_honestly_reported_without_factual_mutation` and `empty_effect_proposal_is_unsupported_without_fact_changes`; “unsupported” remains distinct from “impossible.” |
 | C9, repair consequences | Deferred | M1 does not implement repair work or change bridge condition. |
 | C10, open-ended causal simulation | Deferred beyond M1's bounded supported laws | M1 uses a typed extensible proposal envelope while only implementing travel and supported stock transfer effects. |
@@ -29,8 +29,13 @@ F1–F8 remain M0 static-fixture/design checks; they do not become runtime behav
 
 - Typed identities and simulation minutes; a world model with actor position, multi-route travel, structures, finite stock lots, separate physical holder and legal owner.
 - A deterministic inclusive scheduler and owned `splitmix64_v1` state.
+- A scenario-neutral `WorldBootstrap` and generic `WorldConfig`; Old Crossing v0 is a strict compatibility adapter. Optional `ScenarioMetadata` preserves scenario-specific source fields as opaque JSON, and the core can also start with no scenario metadata.
+- Initial per-agent passive payloads are stored in immutable bootstrap metadata. The current `AgentPrivateState` snapshot is separate, opaque per-actor JSON data; M1 validates actor keys and preserves it without adding any belief update or reasoning behavior.
 - A law-extensible proposal envelope; M1 currently supports movement and a narrowly validated stock possession transfer. Unsupported proposals and pre-attempt rejection do not commit factual changes. Holder, owner, actor identity and consent remain trusted harness inputs; M1 does not authenticate users or represent social consent negotiation.
+- Objective changes pass through a closed, typed M1 change set with separate travel-start, possession-transfer and travel-arrival variants. Each commit stages world facts, scheduler state and allocators, revalidates the supported transition, then publishes its facts and events together.
 - Separate ordered factual events and diagnostic outcomes. Input JSONL records `submit` and `advance_to` operations so trace replay preserves their interleaving. Snapshot restore validates the input cursor and state invariants.
+- Event envelope v2 records numeric event IDs, causal origin, optional actor/request links and parent event IDs. Travel arrival is a physical-process event caused by its start event; IDs reserve at scheduling time, while the event list remains in causal insertion order. `Environment` and `Other` are representable origin values, but M1 generates no such events and snapshot restore rejects them as unsupported producers.
+- Event IDs are allocated uniquely within a worldline; independently continued branches from one snapshot have no global ID namespace. A failed `AdvanceTo` rolls back its due-task effects and control-trace entry. A fatal internal due-now `Submit` error may retain that input as Pending, with no factual mutation, event allocation, or success result.
 - Strict versioned JSON snapshot and canonical `canonical-jsonl-v1` event prefix hashing with SHA-256. The digest detects accidental/corrupt prefix mismatch; it is not a signature or authenticity guarantee for arbitrary snapshots.
 - One Cargo example runner for the Old Crossing fixture. It reads all input records before mutating the local engine, supports snapshot save/restore and emits an objective world view and factual event JSONL.
 
@@ -55,13 +60,13 @@ The default example displayed the fixture at T=120. The demonstration trace plac
 
 - No NPC autonomy, goal formation, private-belief updates, social consent protocol, trade, construction, repair, long-running work, interruption, or stale-work cancellation.
 - No user authentication or authority model; caller identity and consent are supplied by a trusted harness. The engine validates modeled facts and supported effect rules, not real-world credentials.
-- Only fixture-seeded initial belief records are carried as passive data. M1 does not interpret them or claim epistemic isolation for NPC decisions.
-- Snapshot compatibility is explicitly versioned and strict. Unsupported future payloads are rejected; M1 does not silently drop them.
+- Fixture-seeded initial belief records remain immutable bootstrap provenance, separate from current per-agent payloads. M1 does not interpret them or claim epistemic isolation for NPC decisions.
+- Snapshot schema/rules are `lwe.snapshot.v2` / `lwe-m1-rules-v2`; version 1 is explicitly rejected. Unknown top-level fields are rejected, while optional scenario payload JSON is preserved opaquely.
 - M2 acceptance items remain deferred. See [acceptance mapping](M0_ACCEPTANCE_MATRIX.md#разделение-сквозных-критериев-между-m1-и-m2) and [project log](PROJECT_LOG.md).
 
 ## Verification record
 
-Final fresh workspace verification passed:
+Initial M1 workspace verification before the architecture-review follow-up passed:
 
 ```sh
 cargo fmt --all -- --check
@@ -69,7 +74,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Results: formatting passed; Clippy passed with warnings denied; **63 tests passed, 0 failed** (library unit tests 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` target and doctests each contain 0 tests). CLI smoke checks passed for the default T=120 fixture, the demo input trace and its three factual events, snapshot restore/resume, recorded request-ID conflict replay, and malformed `--until` input returning an explicit error.
+That pre-follow-up run reported formatting passed, Clippy passed with warnings denied, and **63 tests passed, 0 failed** (library unit tests 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` target and doctests each contain 0 tests). CLI smoke checks passed for the default T=120 fixture, the demo input trace and its three factual events, snapshot restore/resume, recorded request-ID conflict replay, and malformed `--until` input returning an explicit error. After the architecture-review follow-up, targeted checks passed: engine unit tests **17/17**, contracts **14/14**, review regressions **9/9**, and persistence **11/11**. The fresh full workspace verification then passed: formatting, Clippy with warnings denied, and **91 tests passed, 0 failed** (22 unit, 16 adversarial, 14 contracts, 7 example argument parsing, 9 review regressions, 11 persistence, 12 runtime; doctests 0). CLI smoke checks confirmed the v2 snapshot/ruleset, T=120 state, N2 at F, three event records, and restore/resume at T=120; a v1 snapshot was rejected with an explicit unsupported-version error. `git diff --check` passed. The original `master` worktree remained clean. These results verify the listed commands and smoke cases, not deferred M2/M3 behavior.
 
 In this shell, Rust binaries are not initially on `PATH`. To use the pinned installed toolchain, first run:
 

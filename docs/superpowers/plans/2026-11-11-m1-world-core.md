@@ -4,7 +4,7 @@
 
 **Goal:** Implement the M1 objective world core for deterministic movement, causal state changes, resource accounting, event history, snapshots, replay, and a runnable CLI example, without NPC AI.
 
-**Architecture:** A Rust 2024 workspace contains an authoritative `lwe-sim` library and a thin example executable that loads fixtures/traces and displays results. Domain changes enter through typed proposals and validated engine transitions; runtime time, scheduler order, RNG, event history, and full snapshot state are serialized so identical inputs replay identically.
+**Architecture:** A Rust 2024 workspace contains an authoritative `lwe-sim` library and a thin example executable that loads fixtures/traces and displays results. A scenario-neutral `WorldBootstrap` carries generic world/configuration and immutable provenance; Old Crossing v0 adapts into it, while scenario metadata is optional and opaque. Current agent-private payloads are separately snapshotted as opaque per-actor data, with no M1 knowledge behavior. Domain changes enter through typed proposals and validated engine transitions; runtime time, scheduler order, RNG, event history, and full snapshot state are serialized so identical inputs replay identically.
 
 **Tech Stack:** Stable Rust 1.96.1; `serde` with derive, `serde_json`, and `sha2`; no ECS, async runtime, database, network service, or LLM integration.
 
@@ -29,6 +29,9 @@
 - Equal-time tasks and the exact `advance_to(target)` boundary must follow `(due_minute, insertion_sequence)` and leave later work pending; pin with `due_tasks_are_popped_inclusively_and_in_due_sequence_order` and engine time-boundary tests.
 - Corrupt/truncated event JSONL, wrong cursor/hash, unknown snapshot schema/fields, or partial state must be rejected without a partially restored engine; pin with `snapshot_restore_rejects_wrong_event_hash_cursor_schema_and_unknown_fields` and `snapshot_restore_rejects_truncated_event_prefix_even_when_digest_matches` in `tests/persistence.rs`.
 - Snapshot state with an unsupported holder/owner reference must fail the current M1 domain/capability validator even if its event-prefix digest is recomputed; SHA-256 is an event-prefix integrity check, not a snapshot signature.
+- Immutable bootstrap private payload and current opaque per-actor state must round-trip independently; current actor keys must resolve to the current world. Pin with `current_agent_private_state_is_distinct_from_immutable_initial_payload` and `snapshot_restore_rejects_private_payload_for_unknown_actor`.
+- Causal events need reserved IDs and explicit parent links; event-array order remains causal rather than sorted by numeric ID. Pin with `arrival_causality_and_reserved_event_ids_survive_interleaved_snapshot_resume`.
+- Event IDs are unique within one worldline, not globally across snapshot forks. Failed `AdvanceTo` rolls back all prior due commits and its trace entry; a fatal due-now `Submit` may remain recorded as pending without changing facts/events or claiming success.
 - Unsupported proposal payloads and absent laws must remain unsupported rather than being silently discarded or labeled impossible; pin with `unsupported_effect_is_honestly_reported_without_factual_mutation` in `tests/contracts.rs` and `empty_effect_proposal_is_unsupported_without_fact_changes` in `tests/adversarial.rs`.
 
 ---
@@ -54,7 +57,7 @@
 - Modify: `crates/lwe-sim/src/fixture.rs`
 - Test: `crates/lwe-sim/tests/contracts.rs`, `crates/lwe-sim/tests/old_crossing.rs`
 
-**Interfaces:** `Fixture::from_json_str`/fixture parse and Old Crossing v0 loader produce a validated `Fixture`; `WorldState` exposes read-only facts and typed ID accessors. Position is an exclusive `AtLocation` or `InTransit` state. IDs are stable newtypes.
+**Interfaces:** `Fixture::from_json_str`/fixture parse and Old Crossing v0 loader produce a validated fixture; `Fixture::into_bootstrap` adapts it to generic inputs. `WorldState::from_parts` is a public validated initializer and `Engine::from_bootstrap` accepts worlds without scenario metadata. Position is an exclusive `AtLocation` or `InTransit` state. IDs are stable newtypes.
 
 - [x] Test valid fixture IDs, locations/routes, structure conditions, finite stock lots, holder/owner distinction, and transit route references.
 - [x] Test duplicate/global-collision IDs, dangling references, invalid transit state, and negative/overflowing quantities; reject fixture/world construction without exposing partial state.
@@ -106,18 +109,20 @@
 - `encode_events_jsonl(&Engine) -> Result<String, SnapshotError>` for factual events only
 - `encode_diagnostics_jsonl(&Engine) -> Result<String, SnapshotError>` for recorded outcomes/diagnostics, without private knowledge
 - `Engine::snapshot_state`/`restore` remain crate-private and validate the complete state before returning it.
-- The snapshot schema records a stable `engine_ruleset_version`, fixture active law mode, complete fixture metadata, world facts, scheduler/RNG/request state, input-trace cursor, ordered diagnostics, and factual event prefix/cursor/digest. M1 active work state is rejected if nonempty.
+- Snapshot schema/rules are `lwe.snapshot.v2` / `lwe-m1-rules-v2`. The envelope keeps `bootstrap` (initial world/config/initial private payload/optional scenario metadata) distinct from current `world_facts` and current opaque `agent_private_state`; it stores scheduler/RNG/request state, input-trace cursor, ordered diagnostics, monotonic event allocator and factual event prefix/cursor/digest. Current private data validates actor references but is not required to equal immutable initial data. Snapshot v1 is explicitly rejected, without implicit migration. M1 active work state is rejected if nonempty.
 
 - [x] Test exact snapshot round-trip of facts, active law/ruleset versions, time, fixture/private initial data, queue/next sequence, RNG algorithm/state/draw count, request ledger/allocators, factual event prefix/cursor, diagnostic records, and input trace/cursor.
 - [x] Test and implement canonical event JSONL bytes, causal record/array order, SHA-256 known vectors including the empty prefix, and non-finite rejection in `events.rs`.
 - [x] Test wrong digest/cursor, malformed event prefix, unknown versions/fields, and line-aware input errors in persistence tests.
 - [x] Test structurally unsupported stock holder data even with a recomputed event digest.
+- [x] Test scenario-neutral bootstrap with no scenario metadata, current opaque agent-private state differing from initial state, and explicit v1 snapshot rejection.
+- [x] Test current private-state actor key validation and arrival event causal parent/reserved-ID round-trip.
 - [x] Test Submit/AdvanceTo interleaving replay, including due-now effects; replay from a snapshot applies only records after its saved input cursor, never replaying the prefix.
 - [x] Test two full save/restore/continue cycles against identical canonical facts and causal event bytes; no historical events are re-applied.
 - [x] Test that rejected/unsupported proposals create diagnostic records but no factual event, and that factual-event and diagnostic JSONL outputs remain separate.
 - [x] Implement strict reject-or-preserve behavior: unknown snapshot fields/versions fail explicitly; proposal payload values are retained; run world and M1 stock-holder/owner validation after deserialization; no partially restored engine escapes.
-- [x] Run targeted persistence tests: `cargo test -p lwe-sim --test persistence` → 6 passed.
-- [x] Run full workspace fmt/Clippy/test after all shared M1 modules and CLI are complete.
+- [x] Run targeted persistence tests: `cargo test -p lwe-sim --test persistence` → 11 passed; core/review targeted suites also pass: engine 17, contracts 14, regressions 9.
+- [x] Rerun full workspace fmt/Clippy/test after the architecture-review follow-up; see final 91-test result below.
 
 ### Task 6: Runnable Old Crossing example
 
@@ -139,6 +144,7 @@
 
 - [x] Update contract facts only where implementation or approved choices require it; keep M1/M2 test splits explicit.
 - [x] Check every M1 acceptance item and Review Focus test against actual output; list unimplemented/deferred items honestly in `docs/M1_REVIEW.md`.
-- [x] Run full workspace checks; independent final branch diff review remains in progress. Do not push or merge.
+- [x] Run fresh full workspace checks after the review follow-up: fmt and Clippy with warnings denied passed; workspace tests passed **91/91**.
+- [x] Complete the independent final diff review with no blockers. Do not push or merge.
 
-**Final verification:** `cargo fmt --all -- --check` and workspace Clippy passed; `cargo test --workspace` passed **63 tests, 0 failed**. M1 review maps partial C2 coverage to the explicit same-minute, distinct-request contention test; full purchase/consent semantics remain M2.
+**Verification history:** before the architecture-review follow-up, `cargo fmt --all -- --check` and workspace Clippy passed; `cargo test --workspace` passed **63 tests, 0 failed**. Fresh follow-up verification passed `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` with **91 tests passed, 0 failed** (22 unit, 16 adversarial, 14 contracts, 7 example argument parsing, 9 M1 review regressions, 11 persistence, 12 runtime; doctests 0). CLI smoke checks verified v2 snapshot/rules, T=120 with N2 at F and three events, restore/resume at T=120, and explicit v1 rejection. M1 review maps partial C2 coverage to the explicit same-minute, distinct-request contention test; full purchase/consent semantics remain M2.

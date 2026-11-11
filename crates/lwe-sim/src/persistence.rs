@@ -4,20 +4,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
-use std::str;
 
+use crate::bootstrap::{AgentPrivateState, WorldBootstrap};
 use crate::engine::{
     DiagnosticRecord, Engine, EngineState, EngineTask, InputTraceRecord, WorldEvent,
 };
 use crate::events::{
     EVENT_LOG_ENCODING_VERSION, EVENT_LOG_HASH_ALGORITHM, encode_canonical_jsonl, sha256_hex,
 };
-use crate::fixture::{FixtureMetadata, PrivateBelief};
 use crate::model::{RequestId, WorldState};
 use crate::runtime::{Scheduled, SchedulerState, Sequence, SimMinute};
 
-const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v1";
-pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v1";
+const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v2";
+pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v2";
 
 #[derive(Debug)]
 pub enum SnapshotError {
@@ -27,7 +26,7 @@ pub enum SnapshotError {
     UnsupportedEventEncoding(String),
     UnsupportedHashAlgorithm(String),
     UnsupportedM1ActiveWorks,
-    FixtureMetadataMismatch,
+    BootstrapMismatch,
     InputTraceCursorMismatch,
     EventCursorMismatch,
     EventPrefixHashMismatch,
@@ -58,8 +57,8 @@ impl Display for SnapshotError {
             Self::UnsupportedM1ActiveWorks => {
                 formatter.write_str("M1 snapshots cannot contain active work records")
             }
-            Self::FixtureMetadataMismatch => {
-                formatter.write_str("snapshot fixture metadata fields do not agree")
+            Self::BootstrapMismatch => {
+                formatter.write_str("snapshot runtime settings do not match their bootstrap")
             }
             Self::InputTraceCursorMismatch => {
                 formatter.write_str("snapshot input trace cursor does not match its prefix")
@@ -121,14 +120,11 @@ impl Error for InputTraceError {}
 #[serde(deny_unknown_fields)]
 struct SnapshotEnvelope {
     schema_version: String,
-    fixture_schema_version: String,
-    fixture_version: String,
     engine_ruleset_version: String,
-    active_law_mode: String,
+    bootstrap: WorldBootstrap,
     now_minute: SimMinute,
-    fixture_metadata: FixtureMetadata,
     world_facts: WorldState,
-    agent_private_state: Vec<PrivateBelief>,
+    agent_private_state: AgentPrivateState,
     active_works: Vec<Value>,
     scheduled_queue: Vec<Scheduled<EngineTask>>,
     next_sequence: Sequence,
@@ -139,6 +135,7 @@ struct SnapshotEnvelope {
     input_trace: Vec<InputTraceRecord>,
     input_trace_cursor: usize,
     diagnostics: Vec<DiagnosticRecord>,
+    next_event_sequence: u64,
     next_generated_lot_id: u64,
     event_log_encoding_version: String,
     event_log_hash_algorithm: String,
@@ -149,41 +146,36 @@ struct SnapshotEnvelope {
 
 impl SnapshotEnvelope {
     fn from_state(state: EngineState) -> Result<Self, SnapshotError> {
-        if !state.fixture.initial_active_works.is_empty() {
-            return Err(SnapshotError::UnsupportedM1ActiveWorks);
-        }
         let event_bytes = encode_canonical_jsonl(&state.events)
             .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
         let event_log_prefix_utf8 = String::from_utf8(event_bytes)
             .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
-        let fixture_schema_version = state.fixture.schema_version.clone();
-        let fixture_version = state.fixture.fixture_version.clone();
-        let active_law_mode = state.fixture.simulation.law_mode.clone();
-        let agent_private_state = state.fixture.private_beliefs.clone();
         let input_trace_cursor = state.input_trace.len();
         let event_log_cursor = state.events.len();
         let event_log_prefix_sha256 = sha256_hex(event_log_prefix_utf8.as_bytes());
+        let rng_algorithm_id = state.rng_algorithm_id;
+        if rng_algorithm_id != state.bootstrap.config.rng_algorithm_id {
+            return Err(SnapshotError::BootstrapMismatch);
+        }
 
         Ok(Self {
             schema_version: SNAPSHOT_SCHEMA_VERSION.to_owned(),
-            fixture_schema_version,
-            fixture_version,
             engine_ruleset_version: ENGINE_RULESET_VERSION.to_owned(),
-            active_law_mode,
+            bootstrap: state.bootstrap,
             now_minute: state.now,
-            fixture_metadata: state.fixture,
             world_facts: state.world,
-            agent_private_state,
+            agent_private_state: state.agent_private_state,
             active_works: Vec::new(),
             scheduled_queue: state.scheduled.tasks,
             next_sequence: state.scheduled.next_sequence,
-            rng_algorithm_id: state.rng_algorithm_id,
+            rng_algorithm_id,
             rng_state_hex: state.rng_state_hex,
             rng_draw_count: state.rng_draw_count,
             request_ledger: state.request_ledger,
             input_trace: state.input_trace,
             input_trace_cursor,
             diagnostics: state.diagnostics,
+            next_event_sequence: state.next_event_sequence,
             next_generated_lot_id: state.next_generated_lot_id,
             event_log_encoding_version: EVENT_LOG_ENCODING_VERSION.to_owned(),
             event_log_hash_algorithm: EVENT_LOG_HASH_ALGORITHM.to_owned(),
@@ -212,19 +204,14 @@ impl SnapshotEnvelope {
                 self.event_log_hash_algorithm,
             ));
         }
-        if !self.active_works.is_empty() || !self.fixture_metadata.initial_active_works.is_empty() {
+        if !self.active_works.is_empty() {
             return Err(SnapshotError::UnsupportedM1ActiveWorks);
-        }
-        if self.fixture_schema_version != self.fixture_metadata.schema_version
-            || self.fixture_version != self.fixture_metadata.fixture_version
-            || self.active_law_mode != self.fixture_metadata.simulation.law_mode
-            || self.agent_private_state != self.fixture_metadata.private_beliefs
-            || self.active_works != self.fixture_metadata.initial_active_works
-        {
-            return Err(SnapshotError::FixtureMetadataMismatch);
         }
         if self.input_trace_cursor != self.input_trace.len() {
             return Err(SnapshotError::InputTraceCursorMismatch);
+        }
+        if self.rng_algorithm_id != self.bootstrap.config.rng_algorithm_id {
+            return Err(SnapshotError::BootstrapMismatch);
         }
         if self.event_log_cursor == 0 && !self.event_log_prefix_utf8.is_empty()
             || self.event_log_cursor > 0
@@ -253,7 +240,8 @@ impl SnapshotEnvelope {
         }
 
         Engine::restore(EngineState {
-            fixture: self.fixture_metadata,
+            bootstrap: self.bootstrap,
+            agent_private_state: self.agent_private_state,
             world: self.world_facts,
             now: self.now_minute,
             scheduled: SchedulerState {
@@ -266,6 +254,7 @@ impl SnapshotEnvelope {
             request_ledger: self.request_ledger,
             input_trace: self.input_trace,
             events,
+            next_event_sequence: self.next_event_sequence,
             diagnostics: self.diagnostics,
             next_generated_lot_id: self.next_generated_lot_id,
         })
@@ -281,7 +270,17 @@ pub fn encode_snapshot(engine: &Engine) -> Result<String, SnapshotError> {
 
 /// Restores an engine only after schema, trace, event prefix, and world checks pass.
 pub fn decode_snapshot(input: &str) -> Result<Engine, SnapshotError> {
-    let envelope: SnapshotEnvelope = serde_json::from_str(input)
+    let value: Value = serde_json::from_str(input)
+        .map_err(|error| SnapshotError::InvalidJson(error.to_string()))?;
+    let Some(version) = value.get("schema_version").and_then(Value::as_str) else {
+        return Err(SnapshotError::InvalidJson(
+            "snapshot is missing string field schema_version".to_owned(),
+        ));
+    };
+    if version != SNAPSHOT_SCHEMA_VERSION {
+        return Err(SnapshotError::UnsupportedSchemaVersion(version.to_owned()));
+    }
+    let envelope: SnapshotEnvelope = serde_json::from_value(value)
         .map_err(|error| SnapshotError::InvalidJson(error.to_string()))?;
     envelope.into_engine()
 }

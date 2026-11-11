@@ -2,15 +2,23 @@
 
 Здесь фиксируются результаты обсуждений, изменения направления, новые идеи и ближайшие вопросы. Подробные принципы находятся в других документах.
 
+## 2026-11-11 — M1 architecture-review follow-up
+
+**Изменения M1:** добавлен scenario-neutral `WorldBootstrap`/`WorldConfig` с optional opaque `ScenarioMetadata`; строгий Old Crossing v0 loader стал адаптером, который сохраняет исходные сценарные данные, а core валидирует только generic bootstrap/world capabilities. Immutable initial per-agent payload и текущий opaque `AgentPrivateState` теперь отдельны; M1 сохраняет их, валидирует actor keys и не реализует NPC knowledge behavior. Snapshot/rules повышены до v2, старый snapshot явно отклоняется; алгоритм canonical JSONL/SHA-256 не менялся.
+
+**Границы:** D-001–D-032 не менялись; не добавлялись NPC reasoning, belief updates, новые игровые системы или зависимости. Optional scenario metadata может отсутствовать, а неизвестные поля его opaque JSON payload сохраняются. Структурно неизвестные поля snapshot по-прежнему дают явную ошибку.
+
+**Проверки текущего среза:** targeted suites прошли: engine unit tests — 17/17; `contracts` — 14/14; `m1_review_regressions` — 9/9; `persistence` — 11/11. Свежие `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` и `cargo test --workspace` прошли; итог тестов — **91 passed, 0 failed** (22 unit, 16 adversarial, 14 contracts, 7 args, 9 regressions, 11 persistence, 12 runtime; doctests 0). CLI smoke подтвердил snapshot/rules v2, состояние T=120 с N2 в F и тремя событиями, restore/resume на T=120 и явный отказ snapshot v1. `git diff --check` прошёл. Детали и границы свидетельств — в [M1 review](M1_REVIEW.md).
+
 ## 2026-11-11 — M1: начата реализация world core
 
 **Авторизация и границы:** Пользователь отдельно разрешил реализовать M1 на ветке `feat/m1-world-core`; push/merge не выполняются. D-001–D-032 сохраняются; M2 и NPC AI остаются вне scope.
 
 **Подготовлено:** В managed worktree создан минимальный Rust 2024 workspace с `lwe-sim`, закреплён Rust 1.96.1, выбраны `serde`/`serde_json`/`sha2`; единая временная семантика — включительный `advance_to(target)`. Уточнены контракт SHA-256 для factual JSONL и разделение сквозных C/E критериев M1/M2.
 
-**Проверки:** Финальные свежие `cargo fmt --all -- --check` и `cargo clippy --workspace --all-targets -- -D warnings` прошли; `cargo test --workspace` — **63 passed, 0 failed** (library 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` and doctests 0 each). CLI smoke проверки прошли: default fixture на T=120; demo trace с тремя factual events, N2 в F, перенесённым possession при прежнем legal owner и сохранением общего запаса дерева 12; restore/resume snapshot; replay записанного request-ID conflict; явная ошибка malformed `--until`. Полный перечень ограничений и разбивка C/E/R/S критериев: [M1 review](M1_REVIEW.md).
+**Проверки первоначальной реализации до architecture-review follow-up:** свежие `cargo fmt --all -- --check` и `cargo clippy --workspace --all-targets -- -D warnings` прошли; `cargo test --workspace` — **63 passed, 0 failed** (library 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` and doctests 0 each). CLI smoke проверки прошли: default fixture на T=120; demo trace с тремя factual events, N2 в F, перенесённым possession при прежнем legal owner и сохранением общего запаса дерева 12; restore/resume snapshot; replay записанного request-ID conflict; явная ошибка malformed `--until`. Проверки follow-up записываются выше; полный перечень ограничений и разбивка C/E/R/S критериев: [M1 review](M1_REVIEW.md).
 
-**Результат этапа:** M1 implementation и документированный review готовы к независимой проверке. Изменения остаются на локальной ветке `feat/m1-world-core`; commit, push и merge не выполнялись. M2/M3 не начаты.
+**Статус:** архитектурный follow-up прошёл свежую workspace verification и независимый просмотр diff без блокеров. Изменения остаются на локальной ветке `feat/m1-world-core`; push/merge не выполнялись. M2/M3 не начаты.
 
 ## 2026-11-10 — M0: проверен fixture и подготовлены технические контракты
 

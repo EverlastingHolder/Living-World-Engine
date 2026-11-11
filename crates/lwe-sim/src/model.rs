@@ -255,7 +255,10 @@ pub struct WorldState {
 }
 
 impl WorldState {
-    pub(crate) fn from_parts(
+    /// Constructs and validates an objective world from owned component values.
+    /// The returned state exposes only immutable public accessors; authoritative mutation remains
+    /// private to the simulation engine.
+    pub fn from_parts(
         locations: Vec<Location>,
         routes: Vec<Route>,
         structures: Vec<Structure>,

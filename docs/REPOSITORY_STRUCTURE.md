@@ -15,6 +15,7 @@ Living-World-Engine/
 │       │   └── old_crossing.rs   # минимальный runner/save-resume для M1
 │       ├── src/
 │       │   ├── lib.rs
+│       │   ├── bootstrap.rs      # scenario-neutral start data and opaque provenance
 │       │   ├── engine.rs         # авторитетные переходы, заявки и события
 │       │   ├── events.rs         # canonical JSONL и SHA-256
 │       │   ├── fixture.rs        # reference fixture и её пассивные данные
@@ -23,6 +24,7 @@ Living-World-Engine/
 │       │   └── runtime.rs        # минуты, очередь, seeded RNG
 │       └── tests/
 │           ├── contracts.rs
+│           ├── m1_review_regressions.rs
 │           ├── old_crossing.rs
 │           ├── persistence.rs
 │           └── runtime.rs
@@ -40,9 +42,10 @@ Workspace содержит один crate `lwe-sim`; отдельного CLI cr
 
 | Модуль | Ответственность M1 |
 |---|---|
+| `bootstrap` | общий world config, initial passive agent payloads и optional opaque scenario metadata |
 | `model` | ID, сущности, позиции, маршруты, структуры, запасы и валидаторы фактов |
 | `runtime` | игровая минута, очередь с устойчивой последовательностью, SplitMix64 v1 |
-| `fixture` | строгая загрузка reference fixture и пассивных начальных метаданных |
+| `fixture` | strict Old Crossing v0 loader и адаптер к generic bootstrap |
 | `engine` | авторитетная проверка заявок, переходы состояния и упорядоченные события |
 | `events` | стабильная сериализация JSONL и SHA-256-префикс журнала фактов |
 | `persistence` | проверяемые snapshot, input trace, factual event log и diagnostics |

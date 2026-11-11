@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::bootstrap::{
+    AgentPrivateState, BootstrapMetadata, ScenarioMetadata, WorldBootstrap, WorldConfig,
+};
 use crate::model::{
     Actor, ActorId, ActorKind, ActorMetadata, HistoricalMinute, Location, LocationId, Position,
     ResourceId, Route, StockLot, Structure, StructureId, WorldState, WorldValidationError,
@@ -133,36 +136,61 @@ impl Fixture {
         &self.initial_scheduled_external_commands
     }
 
-    pub(crate) fn into_parts(self) -> (WorldState, FixtureMetadata) {
-        let metadata = FixtureMetadata {
+    /// Converts the strict Old Crossing v0 fixture into generic bootstrap data.
+    /// Scenario-specific source fields are retained as opaque metadata; the core
+    /// uses only world facts, generic clock/law/RNG settings, and initial private data.
+    pub fn into_bootstrap(self) -> Result<WorldBootstrap, FixtureError> {
+        let mut beliefs_by_actor: BTreeMap<ActorId, Vec<PrivateBelief>> = BTreeMap::new();
+        for belief in &self.private_beliefs {
+            beliefs_by_actor
+                .entry(belief.owner_id.clone())
+                .or_default()
+                .push(belief.clone());
+        }
+        let agents = beliefs_by_actor
+            .into_iter()
+            .map(|(actor_id, beliefs)| {
+                serde_json::to_value(beliefs)
+                    .map(|payload| (actor_id, payload))
+                    .map_err(FixtureError::PrivateStateSerialization)
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let initial_agent_private_state = AgentPrivateState { agents };
+        let scenario_metadata = ScenarioMetadata {
+            scenario_id: "old_crossing".to_owned(),
             schema_version: self.schema_version,
-            fixture_version: self.fixture_version,
-            status: self.status,
-            simulation: self.simulation,
-            private_beliefs: self.private_beliefs,
-            prehistory: self.prehistory,
-            repair_calibration: self.repair_calibration,
-            expected_initial_totals_assert_only: self.expected_initial_totals_assert_only,
-            initial_active_works: self.initial_active_works,
-            initial_scheduled_external_commands: self.initial_scheduled_external_commands,
+            version: self.fixture_version,
+            payload: serde_json::json!({
+                "status": self.status,
+                "scenario_simulation": {
+                    "common_snapshot_minute": self.simulation.common_snapshot_minute,
+                    "first_branch_input_minute": self.simulation.first_branch_input_minute,
+                    "comparison_end_minute": self.simulation.comparison_end_minute,
+                    "clock_unit": self.simulation.clock_unit,
+                },
+                "initial_private_beliefs": self.private_beliefs,
+                "prehistory": self.prehistory,
+                "repair_calibration": self.repair_calibration,
+                "expected_initial_totals_assert_only": self.expected_initial_totals_assert_only,
+                "initial_active_works": self.initial_active_works,
+                "initial_scheduled_external_commands": self.initial_scheduled_external_commands,
+            }),
         };
-        (self.world, metadata)
+        Ok(WorldBootstrap {
+            world: self.world,
+            config: WorldConfig {
+                start_minute: self.simulation.start_minute,
+                baseline_law_mode: self.simulation.law_mode,
+                rng_algorithm_id: self.simulation.rng_algorithm,
+                rng_state_hex: self.simulation.rng_state_hex_at_t0,
+                rng_draw_count: self.simulation.rng_draws_at_t0,
+            },
+            metadata: BootstrapMetadata {
+                initial_agent_private_state,
+                scenario_metadata: Some(scenario_metadata),
+            },
+        })
     }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct FixtureMetadata {
-    pub schema_version: String,
-    pub fixture_version: String,
-    pub status: String,
-    pub simulation: SimulationConfig,
-    pub private_beliefs: Vec<PrivateBelief>,
-    pub prehistory: Vec<PrehistoryRecord>,
-    pub repair_calibration: RepairCalibration,
-    pub expected_initial_totals_assert_only: BTreeMap<ResourceId, u64>,
-    pub initial_active_works: Vec<Value>,
-    pub initial_scheduled_external_commands: Vec<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -321,6 +349,7 @@ pub enum FixtureError {
     InvalidBeliefTime,
     InvalidRepairCalibration,
     InitialTotalsMismatch(ResourceId),
+    PrivateStateSerialization(serde_json::Error),
 }
 
 impl std::fmt::Display for FixtureError {
@@ -353,6 +382,12 @@ impl std::fmt::Display for FixtureError {
                     resource.as_str()
                 )
             }
+            Self::PrivateStateSerialization(error) => {
+                write!(
+                    formatter,
+                    "fixture private state cannot be encoded: {error}"
+                )
+            }
         }
     }
 }
@@ -360,7 +395,7 @@ impl std::fmt::Display for FixtureError {
 impl std::error::Error for FixtureError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::InvalidJson(error) => Some(error),
+            Self::InvalidJson(error) | Self::PrivateStateSerialization(error) => Some(error),
             _ => None,
         }
     }
