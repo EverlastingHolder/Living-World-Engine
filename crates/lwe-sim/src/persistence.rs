@@ -1,8 +1,10 @@
 //! Versioned snapshots and ordered JSONL trace adapters.
 
-use serde::{Deserialize, Serialize};
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::error::Error;
+use std::fmt;
 use std::fmt::{Display, Formatter};
 
 use crate::bootstrap::{AgentPrivateState, WorldBootstrap};
@@ -10,7 +12,8 @@ use crate::engine::{
     DiagnosticRecord, Engine, EngineState, EngineStateRef, EngineTask, InputTraceRecord, WorldEvent,
 };
 use crate::events::{
-    EVENT_LOG_ENCODING_VERSION, EVENT_LOG_HASH_ALGORITHM, encode_canonical_jsonl, sha256_hex,
+    EVENT_LOG_ENCODING_VERSION, EVENT_LOG_HASH_ALGORITHM, encode_canonical_jsonl,
+    is_canonical_jsonl_record, sha256_hex,
 };
 use crate::model::{RequestId, WorldState};
 use crate::runtime::{Scheduled, SchedulerState, Sequence, SimMinute};
@@ -144,6 +147,141 @@ struct SnapshotEnvelope {
     event_log_prefix_sha256: String,
 }
 
+/// Minimal fallback used only when typed snapshot decoding fails. It preserves
+/// the public error precedence for old or future schema versions without
+/// materializing the snapshot as a `serde_json::Value`.
+struct SnapshotSchemaHeader {
+    schema_version: Option<HeaderValue>,
+}
+
+enum HeaderValue {
+    String(String),
+    Other,
+}
+
+impl<'de> Deserialize<'de> for HeaderValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct HeaderValueVisitor;
+
+        impl<'de> Visitor<'de> for HeaderValueVisitor {
+            type Value = HeaderValue;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON value")
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::String(value.to_owned()))
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::String(value))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while sequence.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(HeaderValue::Other)
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(HeaderValue::Other)
+            }
+        }
+
+        deserializer.deserialize_any(HeaderValueVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for SnapshotSchemaHeader {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct SnapshotSchemaHeaderVisitor;
+
+        impl<'de> Visitor<'de> for SnapshotSchemaHeaderVisitor {
+            type Value = SnapshotSchemaHeader;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a snapshot JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut schema_version = None;
+                let mut saw_schema_version = false;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "schema_version" {
+                        if saw_schema_version {
+                            return Err(de::Error::duplicate_field("schema_version"));
+                        }
+                        saw_schema_version = true;
+                        schema_version = Some(map.next_value::<HeaderValue>()?);
+                    } else {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(SnapshotSchemaHeader { schema_version })
+            }
+        }
+
+        deserializer.deserialize_map(SnapshotSchemaHeaderVisitor)
+    }
+}
+
 #[derive(Serialize)]
 struct SnapshotEnvelopeRef<'a> {
     schema_version: &'static str,
@@ -257,13 +395,6 @@ impl SnapshotEnvelope {
         if events.len() != self.event_log_cursor {
             return Err(SnapshotError::EventCursorMismatch);
         }
-        let canonical_bytes = encode_canonical_jsonl(&events)
-            .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
-        if canonical_bytes != self.event_log_prefix_utf8.as_bytes() {
-            return Err(SnapshotError::InvalidEventPrefix(
-                "records do not use canonical event JSONL encoding".to_owned(),
-            ));
-        }
 
         Engine::restore(EngineState {
             bootstrap: self.bootstrap,
@@ -296,19 +427,25 @@ pub fn encode_snapshot(engine: &Engine) -> Result<String, SnapshotError> {
 
 /// Restores an engine only after schema, trace, event prefix, and world checks pass.
 pub fn decode_snapshot(input: &str) -> Result<Engine, SnapshotError> {
-    let value: Value = serde_json::from_str(input)
-        .map_err(|error| SnapshotError::InvalidJson(error.to_string()))?;
-    let Some(version) = value.get("schema_version").and_then(Value::as_str) else {
-        return Err(SnapshotError::InvalidJson(
-            "snapshot is missing string field schema_version".to_owned(),
-        ));
-    };
-    if version != SNAPSHOT_SCHEMA_VERSION {
-        return Err(SnapshotError::UnsupportedSchemaVersion(version.to_owned()));
+    match serde_json::from_str::<SnapshotEnvelope>(input) {
+        Ok(envelope) => envelope.into_engine(),
+        Err(error) => {
+            if let Ok(header) = serde_json::from_str::<SnapshotSchemaHeader>(input) {
+                match header.schema_version {
+                    Some(HeaderValue::String(version)) if version != SNAPSHOT_SCHEMA_VERSION => {
+                        return Err(SnapshotError::UnsupportedSchemaVersion(version));
+                    }
+                    Some(HeaderValue::String(_)) => {}
+                    Some(HeaderValue::Other) | None => {
+                        return Err(SnapshotError::InvalidJson(
+                            "snapshot is missing string field schema_version".to_owned(),
+                        ));
+                    }
+                }
+            }
+            Err(SnapshotError::InvalidJson(error.to_string()))
+        }
     }
-    let envelope: SnapshotEnvelope = serde_json::from_value(value)
-        .map_err(|error| SnapshotError::InvalidJson(error.to_string()))?;
-    envelope.into_engine()
 }
 
 /// Decodes an entire ordered operation trace before the caller mutates its engine.
@@ -357,22 +494,34 @@ fn parse_event_prefix(prefix: &str) -> Result<Vec<WorldEvent>, SnapshotError> {
             "nonempty prefix must end with LF".to_owned(),
         ));
     };
-    let lines = records.split('\n').collect::<Vec<_>>();
-    if let Some((index, _)) = lines.iter().enumerate().find(|(_, line)| line.is_empty()) {
+    if let Some((index, _)) = records
+        .split('\n')
+        .enumerate()
+        .find(|(_, line)| line.is_empty())
+    {
         return Err(SnapshotError::InvalidEventPrefix(format!(
             "line {} is empty",
             index + 1
         )));
     }
-    lines
-        .into_iter()
-        .enumerate()
-        .map(|(index, line)| {
-            serde_json::from_str::<WorldEvent>(line).map_err(|error| {
-                SnapshotError::InvalidEventPrefix(format!("line {}: {error}", index + 1))
-            })
-        })
-        .collect()
+
+    let mut events = Vec::new();
+    let mut canonical_scratch = Vec::new();
+    for (index, line) in records.split('\n').enumerate() {
+        let event = serde_json::from_str::<WorldEvent>(line).map_err(|error| {
+            SnapshotError::InvalidEventPrefix(format!("line {}: {error}", index + 1))
+        })?;
+        let is_canonical =
+            is_canonical_jsonl_record(&event, line.as_bytes(), &mut canonical_scratch)
+                .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
+        if !is_canonical {
+            return Err(SnapshotError::InvalidEventPrefix(
+                "records do not use canonical event JSONL encoding".to_owned(),
+            ));
+        }
+        events.push(event);
+    }
+    Ok(events)
 }
 
 #[cfg(test)]
@@ -385,5 +534,31 @@ mod tests {
         assert!(
             matches!(error, SnapshotError::InvalidEventPrefix(message) if message.contains("line 2"))
         );
+    }
+
+    #[test]
+    fn event_prefix_parser_rejects_reordered_object_keys() {
+        let canonical = concat!(
+            "{\"actor_id\":null,\"at_minute\":0,\"id\":0,",
+            "\"kind\":{\"travel_started\":{\"arrival_minute\":10,",
+            "\"destination\":\"F\",\"origin\":\"A\",\"route_id\":\"ROUTE_AF\"}},",
+            "\"origin\":\"actor_action\",\"parent_event_ids\":[],\"request_id\":null}"
+        );
+        let first_and_rest = canonical
+            .strip_prefix('{')
+            .expect("event object starts with an opening brace")
+            .strip_suffix('}')
+            .expect("event object ends with a closing brace");
+        let (first, rest) = first_and_rest
+            .split_once(',')
+            .expect("event has multiple top-level fields");
+        let reordered = format!("{{{rest},{first}}}\n");
+
+        assert!(parse_event_prefix(&format!("{canonical}\n")).is_ok());
+        assert!(matches!(
+            parse_event_prefix(&reordered),
+            Err(SnapshotError::InvalidEventPrefix(message))
+                if message.contains("canonical event JSONL")
+        ));
     }
 }

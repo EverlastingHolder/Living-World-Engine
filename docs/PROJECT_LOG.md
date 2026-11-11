@@ -386,3 +386,11 @@
 **Verification:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**97 passed, 0 failed**), CLI v3 demo/save-restore/v2 rejection checks, and `git diff --check` passed. The 97 tests comprise 25 library unit, 16 adversarial, 14 contracts, 7 example argument parsing, 10 review regressions, 13 persistence, and 12 runtime tests; helper and doctest targets contain 0 tests.
 
 **Remaining full clones:** Production bootstrap initialization copies the initial world and private payload into independently mutable current state while retaining immutable bootstrap provenance. The full owned snapshot checkpoint is test-only. Production snapshot encoding borrows world, ledger, scheduler tasks, events, traces, and diagnostics; required JSON/event-prefix output buffers are still allocated. M1 changes remain local; no M2 work was started.
+
+## 2026-11-11 — M1 restore decoder optimization
+
+**Scope and result:** Direct typed v3 snapshot decoding, reusable canonical event-prefix validation, and borrowed restore-validation lookups reduce measured decode time for the tested synthetic workloads. Snapshot bytes, canonical JSONL/hash semantics, schema v3 and rules v3 remain unchanged; D-001–D-032 and M1 scope are unchanged.
+
+**Performance evidence:** Against a clean archive of `a2375b4511372f69d80a075a116d24aeaa8e87ed`, seven-sample release medians improved 2.04–2.27× for queues of 100–20,000 tasks and 1.67–1.70× for event histories of 200–5,000 records. All nine before/after snapshot lengths and SHA-256 digests matched. Methods, limitations and raw samples are in [M1 restore optimization report](M1_RESTORE_OPTIMIZATION_REPORT.md) and `benchmarks/m1-restore-optimization/`.
+
+**Verification:** Rust 1.96.1 `cargo fmt --all -- --check`, workspace Clippy with warnings denied, and `cargo test --workspace` passed (**109 passed, 0 failed**). CLI v3 save/resume smoke confirmed T=120, three factual events, and equal factual prefix hash/world state; the resume trace records one additional `AdvanceTo(120)`. `git diff --check` passed. No M2 work started.

@@ -1,7 +1,5 @@
 use serde::Serialize;
-use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
@@ -37,31 +35,41 @@ pub(crate) fn encode_canonical_jsonl<T: Serialize>(
 ) -> Result<Vec<u8>, EventEncodingError> {
     let mut output = Vec::new();
     for record in records {
-        let value = serde_json::to_value(record).map_err(EventEncodingError::Json)?;
-        let value = canonicalize(value);
-        if !value.is_object() {
-            return Err(EventEncodingError::TopLevelNotObject);
-        }
-        let encoded = serde_json::to_vec(&value).map_err(EventEncodingError::Json)?;
+        let encoded = encode_canonical_jsonl_record(record)?;
         output.extend_from_slice(&encoded);
         output.push(b'\n');
     }
     Ok(output)
 }
 
-fn canonicalize(value: Value) -> Value {
-    match value {
-        Value::Array(values) => Value::Array(values.into_iter().map(canonicalize).collect()),
-        Value::Object(values) => {
-            let sorted: BTreeMap<_, _> = values
-                .into_iter()
-                .map(|(key, value)| (key, canonicalize(value)))
-                .collect();
-            let map: Map<_, _> = sorted.into_iter().collect();
-            Value::Object(map)
-        }
-        scalar => scalar,
+pub(crate) fn is_canonical_jsonl_record<T: Serialize>(
+    record: &T,
+    encoded_line: &[u8],
+    scratch: &mut Vec<u8>,
+) -> Result<bool, EventEncodingError> {
+    encode_canonical_jsonl_record_into(record, scratch)?;
+    Ok(scratch == encoded_line)
+}
+
+fn encode_canonical_jsonl_record<T: Serialize>(record: &T) -> Result<Vec<u8>, EventEncodingError> {
+    let mut output = Vec::new();
+    encode_canonical_jsonl_record_into(record, &mut output)?;
+    Ok(output)
+}
+
+fn encode_canonical_jsonl_record_into<T: Serialize>(
+    record: &T,
+    output: &mut Vec<u8>,
+) -> Result<(), EventEncodingError> {
+    output.clear();
+    let mut value = serde_json::to_value(record).map_err(EventEncodingError::Json)?;
+    if !value.is_object() {
+        return Err(EventEncodingError::TopLevelNotObject);
     }
+    // Sort recursively in place so opaque nested payloads use canonical keys
+    // without rebuilding every object through an intermediate BTreeMap.
+    value.sort_all_objects();
+    serde_json::to_writer(output, &value).map_err(EventEncodingError::Json)
 }
 
 /// Returns the lower-case hexadecimal SHA-256 digest of the exact input bytes.
@@ -98,6 +106,21 @@ mod tests {
             super::encode_canonical_jsonl(&[event]).unwrap(),
             b"{\"nested\":{\"a\":1,\"z\":2},\"values\":[3,1,2],\"z\":3}\n"
         );
+    }
+
+    #[test]
+    fn canonical_record_check_accepts_sorted_keys_and_rejects_reordered_keys() {
+        let event = Event {
+            z: 3,
+            nested: Nested { z: 2, a: 1 },
+            values: vec![3, 1, 2],
+        };
+        let canonical = b"{\"nested\":{\"a\":1,\"z\":2},\"values\":[3,1,2],\"z\":3}";
+        let reordered = b"{\"z\":3,\"nested\":{\"z\":2,\"a\":1},\"values\":[3,1,2]}";
+
+        let mut scratch = Vec::new();
+        assert!(super::is_canonical_jsonl_record(&event, canonical, &mut scratch).unwrap());
+        assert!(!super::is_canonical_jsonl_record(&event, reordered, &mut scratch).unwrap());
     }
 
     #[derive(Serialize)]

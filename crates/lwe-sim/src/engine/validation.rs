@@ -48,12 +48,10 @@ pub(super) fn validate_pending_requests(
     ledger: &BTreeMap<RequestId, RequestRecord>,
     scheduled: &Scheduler<EngineTask>,
 ) -> Result<(), EngineError> {
-    let mut queued_inputs = BTreeMap::new();
+    let mut queued_inputs: BTreeMap<&RequestId, usize> = BTreeMap::new();
     for task in scheduled.iter() {
         if let EngineTask::Input(proposal) = &task.payload {
-            let count = queued_inputs
-                .entry(proposal.request_id.clone())
-                .or_insert(0_usize);
+            let count = queued_inputs.entry(&proposal.request_id).or_insert(0_usize);
             *count += 1;
             let Some(record) = ledger.get(&proposal.request_id) else {
                 return Err(EngineError::CorruptRequestLedger);
@@ -97,7 +95,7 @@ pub(super) fn validate_input_trace(
     ledger: &BTreeMap<RequestId, RequestRecord>,
 ) -> Result<(), EngineError> {
     let mut cursor = start_minute;
-    let mut first_submissions = BTreeMap::new();
+    let mut first_submissions: BTreeMap<&RequestId, &ProposedInteraction> = BTreeMap::new();
     for record in input_trace {
         match record {
             InputTraceRecord::Submit(proposal) => {
@@ -108,7 +106,7 @@ pub(super) fn validate_input_trace(
                     if proposal.submitted_at_minute < cursor {
                         return Err(EngineError::InvalidInputTrace);
                     }
-                    first_submissions.insert(proposal.request_id.clone(), proposal);
+                    first_submissions.insert(&proposal.request_id, proposal);
                 }
             }
             InputTraceRecord::AdvanceTo(target) => {
@@ -143,7 +141,7 @@ pub(super) fn validate_transit_tasks(
         }
     }
 
-    let mut arrivals: BTreeMap<ActorId, usize> = BTreeMap::new();
+    let mut arrivals: BTreeMap<&ActorId, usize> = BTreeMap::new();
     for task in scheduled.iter() {
         if let EngineTask::TransitArrival {
             request_id,
@@ -202,7 +200,7 @@ pub(super) fn validate_transit_tasks(
             if !started_event_matches || !request_succeeded {
                 return Err(EngineError::TransitTaskMismatch);
             }
-            let count = arrivals.entry(actor_id.clone()).or_insert(0);
+            let count = arrivals.entry(actor_id).or_insert(0);
             *count += 1;
         }
     }
@@ -229,7 +227,7 @@ pub(super) fn validate_events(
     now: SimMinute,
 ) -> Result<(), EngineError> {
     let mut event_by_id = BTreeMap::new();
-    let mut event_ids_by_request: BTreeMap<RequestId, Vec<EventId>> = BTreeMap::new();
+    let mut event_ids_by_request: BTreeMap<&RequestId, Vec<EventId>> = BTreeMap::new();
     let mut events_by_parent: BTreeMap<EventId, Vec<&WorldEvent>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut previous_time = SimMinute::new(0);
@@ -276,7 +274,7 @@ pub(super) fn validate_events(
         }
         if let Some(request_id) = &event.request_id {
             event_ids_by_request
-                .entry(request_id.clone())
+                .entry(request_id)
                 .or_default()
                 .push(event.id);
         }
