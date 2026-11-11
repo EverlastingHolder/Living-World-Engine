@@ -1,6 +1,6 @@
 # Rust Engine Architecture — инженерное предложение
 
-**2026-11-10 · статус: предварительная инженерная спецификация, НЕ принятое решение D-033.** Исходного кода пока нет. Основа: D-001–D-032, [ARCHITECTURE.md](ARCHITECTURE.md), [PROTOTYPE_READINESS.md](PROTOTYPE_READINESS.md).
+**2026-11-10 · статус: предварительная инженерная спецификация, НЕ принятое решение D-033.** Основа: D-001–D-032, [ARCHITECTURE.md](ARCHITECTURE.md), [PROTOTYPE_READINESS.md](PROTOTYPE_READINESS.md). Реализация M1 существует; этот документ описывает проектируемую архитектуру и не утверждает, что все перечисленные возможности уже реализованы.
 
 **Уточнение M0 для первого fixture:** [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md) и [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md). В частности, вместо раннего примера `(due_time, priority, sequence_id)` тестовый baseline использует **`(due_minute, insertion_sequence)` без actor-priority**. Это уточнение инженерного предложения, не ретроактивное изменение D-025.
 
