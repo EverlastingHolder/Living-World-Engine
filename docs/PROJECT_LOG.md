@@ -2,6 +2,10 @@
 
 Здесь фиксируются результаты обсуждений, изменения направления, новые идеи и ближайшие вопросы. Подробные принципы находятся в других документах.
 
+## 2026-11-11 — очищены постоянные инструкции Codex
+
+Сокращён корневой `AGENTS.md`: оставлены устойчивые границы проекта, scope-правило и ссылки на документы, выбранные по задаче. Подробные Rust-практики и проверки принадлежат `RUST_GUIDELINES.md`, архитектурные правила — `ENGINE_ARCHITECTURE.md`, а конкретные M1 шаги остаются в существующем плане. В `ENGINEERING_WORKFLOW.md` удалены утверждения о документационном статусе и отсутствии авторизации; текущий статус ведётся здесь. D-001–D-032 и scope реализации не изменялись. Это документационная правка; Cargo-проверки не запускались.
+
 ## 2026-11-11 — M1 architecture-review follow-up
 
 **Изменения M1:** добавлен scenario-neutral `WorldBootstrap`/`WorldConfig` с optional opaque `ScenarioMetadata`; строгий Old Crossing v0 loader стал адаптером, который сохраняет исходные сценарные данные, а core валидирует только generic bootstrap/world capabilities. Immutable initial per-agent payload и текущий opaque `AgentPrivateState` теперь отдельны; M1 сохраняет их, валидирует actor keys и не реализует NPC knowledge behavior. Snapshot/rules повышены до v2, старый snapshot явно отклоняется; алгоритм canonical JSONL/SHA-256 не менялся.
