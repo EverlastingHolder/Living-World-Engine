@@ -1,7 +1,7 @@
 use lwe_sim::bootstrap::{
     AgentPrivateState, BootstrapMetadata, ScenarioMetadata, WorldBootstrap, WorldConfig,
 };
-use lwe_sim::engine::{Engine, InputTraceRecord};
+use lwe_sim::engine::{Engine, EventId, InputTraceRecord, WorldEventKind};
 use lwe_sim::fixture::load_old_crossing_v0;
 use lwe_sim::model::{ActorId, RequestId, RouteId, WorldState};
 use lwe_sim::persistence::{
@@ -101,6 +101,15 @@ fn unknown_scenario_metadata_payload_is_preserved_opaquely() {
 fn snapshot_round_trip_preserves_transit_events_diagnostics_and_interleaved_input_trace() {
     let engine = engine_in_transit();
     let encoded = encode_snapshot(&engine).expect("engine snapshot encodes");
+    let value: serde_json::Value = serde_json::from_str(&encoded).expect("snapshot is JSON");
+    assert_eq!(value["schema_version"], "lwe.snapshot.v3");
+    assert_eq!(value["engine_ruleset_version"], "lwe-m1-rules-v3");
+    assert!(value["scheduled_queue"].is_array());
+    assert!(value.get("scheduled").is_none());
+    assert_eq!(
+        value["scheduled_queue"][0]["payload"]["payload"]["start_event_id"],
+        0
+    );
     let restored = decode_snapshot(&encoded).expect("snapshot restores");
 
     assert_eq!(restored.world(), engine.world());
@@ -117,6 +126,29 @@ fn snapshot_round_trip_preserves_transit_events_diagnostics_and_interleaved_inpu
         encode_inputs_jsonl(&engine).unwrap()
     );
     assert_eq!(encode_snapshot(&restored).unwrap(), encoded);
+}
+
+#[test]
+fn pending_arrival_uses_explicit_start_event_id_when_reserved_id_has_a_gap() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&encode_snapshot(&engine_in_transit()).unwrap()).unwrap();
+    let arrival_task = &mut value["scheduled_queue"][0]["payload"]["payload"];
+    assert_eq!(arrival_task["start_event_id"], 0);
+    arrival_task["arrival_event_id"] = serde_json::json!(5);
+    value["next_event_sequence"] = serde_json::json!(6);
+
+    let mut engine = decode_snapshot(&value.to_string())
+        .expect("snapshot with a valid reserved-ID gap restores");
+    engine
+        .advance_to(SimMinute::new(300))
+        .expect("the scheduled arrival completes");
+    let arrival = engine
+        .events()
+        .iter()
+        .find(|event| matches!(&event.kind, WorldEventKind::TravelArrived { .. }))
+        .expect("arrival event is recorded");
+    assert_eq!(arrival.id, EventId::new(5));
+    assert_eq!(arrival.parent_event_ids, vec![EventId::new(0)]);
 }
 
 #[test]
@@ -250,6 +282,23 @@ fn snapshot_v1_is_rejected_with_an_explicit_schema_version_error() {
         ),
         Ok(_) => panic!("snapshot v1 must be rejected explicitly"),
     }
+}
+
+#[test]
+fn snapshot_v2_is_rejected_without_implicit_migration() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&encode_snapshot(&engine_in_transit()).unwrap()).unwrap();
+    value["schema_version"] = serde_json::json!("lwe.snapshot.v2");
+    value["engine_ruleset_version"] = serde_json::json!("lwe-m1-rules-v2");
+    value["scheduled_queue"][0]["payload"]["payload"]
+        .as_object_mut()
+        .unwrap()
+        .remove("start_event_id");
+    assert!(matches!(
+        decode_snapshot(&value.to_string()),
+        Err(lwe_sim::persistence::SnapshotError::UnsupportedSchemaVersion(version))
+            if version == "lwe.snapshot.v2"
+    ));
 }
 
 #[test]

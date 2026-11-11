@@ -61,7 +61,7 @@ The default example displayed the fixture at T=120. The demonstration trace plac
 - No NPC autonomy, goal formation, private-belief updates, social consent protocol, trade, construction, repair, long-running work, interruption, or stale-work cancellation.
 - No user authentication or authority model; caller identity and consent are supplied by a trusted harness. The engine validates modeled facts and supported effect rules, not real-world credentials.
 - Fixture-seeded initial belief records remain immutable bootstrap provenance, separate from current per-agent payloads. M1 does not interpret them or claim epistemic isolation for NPC decisions.
-- Snapshot schema/rules are `lwe.snapshot.v2` / `lwe-m1-rules-v2`; version 1 is explicitly rejected. Unknown top-level fields are rejected, while optional scenario payload JSON is preserved opaquely.
+- Snapshot schema/rules are `lwe.snapshot.v3` / `lwe-m1-rules-v3`; versions 1 and 2 are explicitly rejected without migration. The transit task carries an explicit `start_event_id`, so arrival causality no longer depends on numeric ID adjacency. Unknown top-level fields are rejected, while optional scenario payload JSON is preserved opaquely.
 - M2 acceptance items remain deferred. See [acceptance mapping](M0_ACCEPTANCE_MATRIX.md#разделение-сквозных-критериев-между-m1-и-m2) and [project log](PROJECT_LOG.md).
 
 ## Verification record
@@ -75,6 +75,12 @@ cargo test --workspace
 ```
 
 That pre-follow-up run reported formatting passed, Clippy passed with warnings denied, and **63 tests passed, 0 failed** (library unit tests 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` target and doctests each contain 0 tests). CLI smoke checks passed for the default T=120 fixture, the demo input trace and its three factual events, snapshot restore/resume, recorded request-ID conflict replay, and malformed `--until` input returning an explicit error. After the architecture-review follow-up, targeted checks passed: engine unit tests **17/17**, contracts **14/14**, review regressions **9/9**, and persistence **11/11**. The fresh full workspace verification then passed: formatting, Clippy with warnings denied, and **91 tests passed, 0 failed** (22 unit, 16 adversarial, 14 contracts, 7 example argument parsing, 9 review regressions, 11 persistence, 12 runtime; doctests 0). CLI smoke checks confirmed the v2 snapshot/ruleset, T=120 state, N2 at F, three event records, and restore/resume at T=120; a v1 snapshot was rejected with an explicit unsupported-version error. `git diff --check` passed. The original `master` worktree remained clean. These results verify the listed commands and smoke cases, not deferred M2/M3 behavior.
+
+## 2026-11-11 local transaction refactor
+
+The public `Engine` now coordinates private change, rule, state, transaction, type, and restore-validation modules. Routine transitions use touched-state undo records; the scheduler uses an ordered tree; production snapshot encoding uses borrowed state. Restore rebuilds nonserialized indexes for event ID, request, and causal-parent checks. The full design, complexity bounds, remaining clones, benchmark methods/results, and focused verification are in [M1 refactor report](M1_REFACTOR_REPORT.md).
+
+Focused refactor checks run with Rust 1.96.1: persistence **13/13**, review regressions **10/10**, and `cargo fmt --all -- --check` passed. Final workspace verification also passed: Clippy with warnings denied; **97 tests passed, 0 failed** (25 library unit, 16 adversarial, 14 contracts, 7 example arguments, 10 review regressions, 13 persistence, 12 runtime; 0 helper tests and doctests); CLI v3 demo, snapshot reload, and explicit v2 rejection; and `git diff --check`. The tests cover v3 snapshot shape/round-trip, a reserved arrival ID gap linked through `start_event_id`, malformed snapshots, rollback, and restore of 200 factual events. See [M1 refactor report](M1_REFACTOR_REPORT.md) for measured complexity, remaining clones, performance data, and the precise verification scope.
 
 In this shell, Rust binaries are not initially on `PATH`. To use the pinned installed toolchain, first run:
 

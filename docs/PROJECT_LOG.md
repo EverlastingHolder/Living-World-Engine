@@ -374,3 +374,15 @@
 - Изменения архитектуры — в `ARCHITECTURE.md`, границ MVP — в `MVP.md`.
 - Устаревшие решения не удаляются без следа: нужна запись о замене.
 - Здесь храним не весь диалог, а выводы, причины и следующие действия.
+
+## 2026-11-11 — M1 local transaction refactor
+
+**Scope:** Authorized M1-only internal refactor on `feat/m1-world-core`. D-001–D-032 and public simulation behavior remain unchanged; M2 and NPC AI remain out of scope.
+
+**Implementation:** The engine now has a coordinator and focused modules for changes, rules, state, transactions, types, and restore validation. Mutations journal touched entities, scheduler operations, allocator values, request statuses, and append-only histories so due-task advancement can roll back atomically without cloning the full engine/world/queue. The scheduler is an ordered `BTreeMap`; runtime event lookups use a derived, nonserialized index. Snapshot production encoding serializes a borrowed engine view. Transit tasks carry an explicit `start_event_id`; snapshot/rules versions advanced to v3, and v1/v2 are rejected without migration. Event IDs remain opaque; parent links express causality and gaps are allowed.
+
+**Performance evidence:** On Apple M1 / 16 GiB / macOS 27.2 arm64 / Rust 1.96.1 release, seven-sample medians compared a clean archive of `cab791c` to the refactor. Handoff submit at 100/1,000/5,000 actors measured 0.280/2.828/8.646 ms before and 0.025/0.020/0.024 ms after. Restore at 5,000 queued tasks measured 23.487 ms before and 20.071 ms after; restore at 2,000 events measured 21.418 ms before and 16.343 ms after. All 12 normalized snapshot digests matched; batch no-due measurements and limits are detailed in [M1 refactor report](M1_REFACTOR_REPORT.md) with raw samples under `docs/benchmarks/m1-local-transactions/`.
+
+**Verification:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**97 passed, 0 failed**), CLI v3 demo/save-restore/v2 rejection checks, and `git diff --check` passed. The 97 tests comprise 25 library unit, 16 adversarial, 14 contracts, 7 example argument parsing, 10 review regressions, 13 persistence, and 12 runtime tests; helper and doctest targets contain 0 tests.
+
+**Remaining full clones:** Production bootstrap initialization copies the initial world and private payload into independently mutable current state while retaining immutable bootstrap provenance. The full owned snapshot checkpoint is test-only. Production snapshot encoding borrows world, ledger, scheduler tasks, events, traces, and diagnostics; required JSON/event-prefix output buffers are still allocated. M1 changes remain local; no M2 work was started.

@@ -1,7 +1,8 @@
 //! Deterministic simulation time, scheduled task ordering, and owned RNG state.
 
 use serde::de::Error as DeError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer, ser::SerializeSeq};
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
@@ -70,6 +71,44 @@ pub struct SchedulerState<T> {
     pub tasks: Vec<Scheduled<T>>,
 }
 
+/// Borrowed canonical task sequence for persistence adapters that serialize queue fields directly.
+pub(crate) struct SchedulerTasksRef<'a, T> {
+    tasks: &'a BTreeMap<(SimMinute, Sequence), Scheduled<T>>,
+}
+
+impl<T: Serialize> Serialize for SchedulerTasksRef<'_, T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut seq = serializer.serialize_seq(Some(self.tasks.len()))?;
+        for task in self.tasks.values() {
+            seq.serialize_element(task)?;
+        }
+        seq.end()
+    }
+}
+
+enum SchedulerUndo<T> {
+    Inserted { due: SimMinute, sequence: Sequence },
+    Removed(Scheduled<T>),
+}
+
+/// Exact queue operations needed to roll back one engine transaction.
+pub(crate) struct SchedulerUndoLog<T> {
+    initial_next_sequence: Sequence,
+    operations: Vec<SchedulerUndo<T>>,
+}
+
+impl<T> SchedulerUndoLog<T> {
+    pub(crate) fn new(initial_next_sequence: Sequence) -> Self {
+        Self {
+            initial_next_sequence,
+            operations: Vec::new(),
+        }
+    }
+}
+
 /// Errors while scheduling a task.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScheduleError {
@@ -114,7 +153,7 @@ impl Error for RestoreError {}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Scheduler<T> {
     next_sequence: Sequence,
-    tasks: Vec<Scheduled<T>>,
+    tasks: BTreeMap<(SimMinute, Sequence), Scheduled<T>>,
 }
 
 impl<T> Default for Scheduler<T> {
@@ -128,7 +167,7 @@ impl<T> Scheduler<T> {
     pub const fn new() -> Self {
         Self {
             next_sequence: Sequence::new(0),
-            tasks: Vec::new(),
+            tasks: BTreeMap::new(),
         }
     }
 
@@ -155,28 +194,82 @@ impl<T> Scheduler<T> {
             sequence,
             payload,
         };
-        let insertion_index = self
-            .tasks
-            .binary_search_by_key(&(due, sequence), |task| (task.due, task.sequence))
-            .unwrap_or_else(|index| index);
-
-        self.tasks.insert(insertion_index, scheduled);
+        self.tasks.insert((due, sequence), scheduled);
         self.next_sequence = next_sequence;
         Ok(sequence)
     }
 
     /// Returns the earliest task due at or before `target`, without removing it.
     pub fn peek_due_inclusive(&self, target: SimMinute) -> Option<&Scheduled<T>> {
-        self.tasks.first().filter(|task| task.due <= target)
+        self.tasks
+            .first_key_value()
+            .map(|(_, task)| task)
+            .filter(|task| task.due <= target)
+    }
+
+    pub(crate) const fn next_sequence(&self) -> Sequence {
+        self.next_sequence
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Scheduled<T>> {
+        self.tasks.values()
     }
 
     /// Removes and returns the earliest task due at or before `target`.
     pub fn pop_due_inclusive(&mut self, target: SimMinute) -> Option<Scheduled<T>> {
-        if self.tasks.first().is_some_and(|task| task.due <= target) {
-            Some(self.tasks.remove(0))
+        if self.peek_due_inclusive(target).is_some() {
+            self.tasks.pop_first().map(|(_, task)| task)
         } else {
             None
         }
+    }
+
+    /// Starts a caller-owned undo journal at the current allocator sequence.
+    pub(crate) fn undo_log(&self) -> SchedulerUndoLog<T> {
+        SchedulerUndoLog::new(self.next_sequence)
+    }
+
+    /// Schedules a task and records its exact key for a caller-owned transaction journal.
+    pub(crate) fn schedule_logged(
+        &mut self,
+        now: SimMinute,
+        due: SimMinute,
+        payload: T,
+        undo: &mut SchedulerUndoLog<T>,
+    ) -> Result<Sequence, ScheduleError> {
+        let sequence = self.schedule(now, due, payload)?;
+        undo.operations
+            .push(SchedulerUndo::Inserted { due, sequence });
+        Ok(sequence)
+    }
+
+    /// Removes the earliest due task and records its exact value for rollback.
+    pub(crate) fn pop_due_inclusive_logged(
+        &mut self,
+        target: SimMinute,
+        undo: &mut SchedulerUndoLog<T>,
+    ) -> Option<Scheduled<T>>
+    where
+        T: Clone,
+    {
+        let task = self.pop_due_inclusive(target)?;
+        undo.operations.push(SchedulerUndo::Removed(task.clone()));
+        Some(task)
+    }
+
+    /// Reverses the queue operations in `undo`, preserving task sequence IDs and allocator state.
+    pub(crate) fn rollback(&mut self, mut undo: SchedulerUndoLog<T>) {
+        for operation in undo.operations.drain(..).rev() {
+            match operation {
+                SchedulerUndo::Inserted { due, sequence } => {
+                    self.tasks.remove(&(due, sequence));
+                }
+                SchedulerUndo::Removed(task) => {
+                    self.tasks.insert((task.due, task.sequence), task);
+                }
+            }
+        }
+        self.next_sequence = undo.initial_next_sequence;
     }
 
     /// Returns a canonical serializable state. Payloads are cloned into the DTO.
@@ -186,30 +279,35 @@ impl<T> Scheduler<T> {
     {
         SchedulerState {
             next_sequence: self.next_sequence,
-            tasks: self.tasks.clone(),
+            tasks: self.tasks.values().cloned().collect(),
         }
     }
 
+    /// Returns the canonical task sequence as a borrowed serializable view.
+    pub(crate) fn tasks_ref(&self) -> SchedulerTasksRef<'_, T> {
+        SchedulerTasksRef { tasks: &self.tasks }
+    }
+
     /// Validates and restores scheduler state without changing any stored sequence values.
-    pub fn from_state(now: SimMinute, mut state: SchedulerState<T>) -> Result<Self, RestoreError> {
-        let mut seen_sequences = Vec::with_capacity(state.tasks.len());
-        for task in &state.tasks {
+    pub fn from_state(now: SimMinute, state: SchedulerState<T>) -> Result<Self, RestoreError> {
+        let mut seen_sequences = BTreeSet::new();
+        let mut tasks = BTreeMap::new();
+        for task in state.tasks {
             if task.due < now {
                 return Err(RestoreError::DueBeforeNow);
             }
             if task.sequence >= state.next_sequence {
                 return Err(RestoreError::SequenceNotBelowNext);
             }
-            if seen_sequences.contains(&task.sequence) {
+            if !seen_sequences.insert(task.sequence) {
                 return Err(RestoreError::DuplicateSequence);
             }
-            seen_sequences.push(task.sequence);
+            tasks.insert((task.due, task.sequence), task);
         }
-        state.tasks.sort_by_key(|task| (task.due, task.sequence));
 
         Ok(Self {
             next_sequence: state.next_sequence,
-            tasks: state.tasks,
+            tasks,
         })
     }
 }
@@ -333,5 +431,132 @@ impl<'de> Deserialize<'de> for SplitMix64 {
         let state = u64::from_str_radix(&snapshot.rng_state_hex, 16).map_err(D::Error::custom)?;
 
         Ok(Self::from_state(state, snapshot.rng_draw_count))
+    }
+}
+
+#[cfg(test)]
+mod scheduler_transaction_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::{Scheduler, SimMinute};
+
+    fn minute(value: u64) -> SimMinute {
+        SimMinute::new(value)
+    }
+
+    #[test]
+    fn undo_replays_pop_insert_pop_in_reverse_and_restores_allocator() {
+        let mut scheduler = Scheduler::new();
+        let first = scheduler.schedule(minute(0), minute(2), "first").unwrap();
+        scheduler.schedule(minute(0), minute(7), "later").unwrap();
+        let before = scheduler.to_state();
+        let mut undo = scheduler.undo_log();
+
+        assert_eq!(
+            scheduler
+                .pop_due_inclusive_logged(minute(2), &mut undo)
+                .unwrap()
+                .sequence,
+            first
+        );
+        let inserted = scheduler
+            .schedule_logged(minute(0), minute(3), "inserted", &mut undo)
+            .unwrap();
+        assert_eq!(
+            scheduler
+                .pop_due_inclusive_logged(minute(3), &mut undo)
+                .unwrap()
+                .sequence,
+            inserted
+        );
+
+        scheduler.rollback(undo);
+
+        assert_eq!(scheduler.to_state(), before);
+        assert_eq!(
+            scheduler.schedule(minute(0), minute(4), "after rollback"),
+            Ok(inserted)
+        );
+    }
+
+    #[test]
+    fn borrowed_scheduler_state_matches_owned_canonical_v2_shape() {
+        let mut scheduler = Scheduler::new();
+        scheduler.schedule(minute(0), minute(9), 27_u16).unwrap();
+        scheduler.schedule(minute(0), minute(3), 14_u16).unwrap();
+
+        let owned = serde_json::to_value(scheduler.to_state()).unwrap();
+        let borrowed_tasks = serde_json::to_value(scheduler.tasks_ref()).unwrap();
+        #[derive(serde::Serialize)]
+        struct StateRef<'a> {
+            next_sequence: super::Sequence,
+            tasks: super::SchedulerTasksRef<'a, u16>,
+        }
+        let borrowed = serde_json::to_value(StateRef {
+            next_sequence: scheduler.next_sequence(),
+            tasks: scheduler.tasks_ref(),
+        })
+        .unwrap();
+
+        assert_eq!(borrowed, owned);
+        assert_eq!(borrowed_tasks, owned["tasks"]);
+        assert_eq!(borrowed["tasks"][0]["payload"], 14);
+        assert_eq!(borrowed["tasks"][1]["payload"], 27);
+    }
+
+    #[test]
+    fn undo_journal_clones_only_the_popped_task_in_a_large_queue() {
+        struct CloneProbe {
+            id: usize,
+            clones: Rc<Cell<usize>>,
+        }
+
+        impl Clone for CloneProbe {
+            fn clone(&self) -> Self {
+                self.clones.set(self.clones.get() + 1);
+                Self {
+                    id: self.id,
+                    clones: Rc::clone(&self.clones),
+                }
+            }
+        }
+
+        const TASKS: usize = 10_000;
+        let clones = Rc::new(Cell::new(0));
+        let mut scheduler = Scheduler::new();
+        for id in 0..TASKS {
+            scheduler
+                .schedule(
+                    minute(0),
+                    minute(5),
+                    CloneProbe {
+                        id,
+                        clones: Rc::clone(&clones),
+                    },
+                )
+                .unwrap();
+        }
+        let before = scheduler
+            .iter()
+            .map(|task| (task.due, task.sequence, task.payload.id))
+            .collect::<Vec<_>>();
+        let mut undo = scheduler.undo_log();
+
+        let popped = scheduler
+            .pop_due_inclusive_logged(minute(5), &mut undo)
+            .unwrap();
+        assert_eq!(popped.payload.id, 0);
+        assert_eq!(clones.get(), 1);
+
+        scheduler.rollback(undo);
+
+        let after = scheduler
+            .iter()
+            .map(|task| (task.due, task.sequence, task.payload.id))
+            .collect::<Vec<_>>();
+        assert_eq!(after, before);
+        assert_eq!(scheduler.next_sequence().value(), TASKS as u64);
+        assert_eq!(clones.get(), 1);
     }
 }

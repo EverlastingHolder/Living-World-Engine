@@ -65,6 +65,35 @@ fn snapshot_restore_rejects_private_payload_for_unknown_actor() {
 }
 
 #[test]
+fn restore_preserves_ordered_history_across_many_travel_cycles() {
+    let mut engine = Engine::new(load_old_crossing_v0().expect("fixture loads"))
+        .expect("fixture engine initializes");
+    let mut now = SimMinute::new(0);
+    for index in 0..100 {
+        engine
+            .submit(ProposedInteraction::begin_travel(
+                RequestId::new(format!("R_INDEXED_HISTORY_{index}")),
+                ActorId::new("N1"),
+                RouteId::new("ROUTE_AF"),
+                now,
+            ))
+            .expect("travel starts");
+        now = SimMinute::new(now.value() + 120);
+        engine.advance_to(now).expect("travel arrival completes");
+    }
+
+    assert_eq!(engine.events().len(), 200);
+    let encoded = encode_snapshot(&engine).expect("snapshot encodes");
+    let restored = decode_snapshot(&encoded).expect("large event history restores");
+    assert_eq!(restored.events(), engine.events());
+    assert_eq!(restored.input_trace(), engine.input_trace());
+    assert_eq!(
+        encode_snapshot(&restored).expect("restored snapshot encodes"),
+        encoded
+    );
+}
+
+#[test]
 fn snapshot_restore_rejects_pending_arrival_reassigned_to_another_actor() {
     let initial = Engine::new(load_old_crossing_v0().expect("fixture loads"))
         .expect("fixture engine initializes");

@@ -466,12 +466,35 @@ impl WorldState {
         Ok(())
     }
 
-    pub(crate) fn actors_mut_for_engine(&mut self) -> &mut BTreeMap<ActorId, Actor> {
-        &mut self.actors
+    pub(crate) fn replace_actor_position_for_engine(
+        &mut self,
+        id: &ActorId,
+        position: Position,
+    ) -> Option<Position> {
+        let actor = self.actors.get_mut(id)?;
+        Some(std::mem::replace(&mut actor.position, position))
     }
 
-    pub(crate) fn stock_lots_mut_for_engine(&mut self) -> &mut BTreeMap<StockLotId, StockLot> {
-        &mut self.stock_lots
+    pub(crate) fn replace_stock_lot_for_engine(&mut self, lot: StockLot) -> Option<StockLot> {
+        self.stock_lots
+            .get_mut(&lot.id)
+            .map(|existing| std::mem::replace(existing, lot))
+    }
+
+    pub(crate) fn restore_stock_lot_for_engine(
+        &mut self,
+        id: &StockLotId,
+        previous: Option<StockLot>,
+    ) {
+        match previous {
+            Some(lot) => {
+                self.stock_lots.insert(id.clone(), lot);
+            }
+            None => {
+                self.stock_lots.remove(id);
+                self.entities.remove(&id.entity_id());
+            }
+        }
     }
 
     pub(crate) fn insert_stock_lot(&mut self, lot: StockLot) -> Result<(), WorldValidationError> {
@@ -485,6 +508,13 @@ impl WorldState {
         self.entities.insert(id.entity_id());
         self.stock_lots.insert(id, lot);
         Ok(())
+    }
+
+    pub(crate) fn insert_stock_lot_for_engine(
+        &mut self,
+        lot: StockLot,
+    ) -> Result<(), WorldValidationError> {
+        self.insert_stock_lot(lot)
     }
 }
 

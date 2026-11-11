@@ -1,0 +1,7 @@
+profile=release,repetitions=7,advance_batch_calls=1000
+advance_batch_correctness,size=100,calls=1000,trace=1100,events=0,now=0,snapshot_sha256=ddb3377c43c4627cf45f9ccac285007b0b01331a88c39e5331bdf1049492b34b
+advance_no_due_batch,size=100,calls=1000,median_batch_ns=20167,median_amortized_call_ns=20,raw_batch_ns=[55750,29125,19792,20583,20042,20167,19834],raw_amortized_call_ns=[55,29,19,20,20,20,19]
+advance_batch_correctness,size=1000,calls=1000,trace=2000,events=0,now=0,snapshot_sha256=8f540b7250d35142d3840cc9d35df5448b17c81383db793237289d55254e0701
+advance_no_due_batch,size=1000,calls=1000,median_batch_ns=19709,median_amortized_call_ns=19,raw_batch_ns=[43833,19709,19750,19334,19417,19375,19833],raw_amortized_call_ns=[43,19,19,19,19,19,19]
+advance_batch_correctness,size=5000,calls=1000,trace=6000,events=0,now=0,snapshot_sha256=1152186a550249408d3d9ace175a1a51237830aa7757dc856515cc45288022b1
+advance_no_due_batch,size=5000,calls=1000,median_batch_ns=11375,median_amortized_call_ns=11,raw_batch_ns=[15459,13209,11375,12083,10417,10625,9708],raw_amortized_call_ns=[15,13,11,12,10,10,9]

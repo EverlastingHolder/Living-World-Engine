@@ -2,7 +2,7 @@
 
 > Экспериментальный симулятор автономного фэнтезийного мира на Rust.
 
-**Стадия:** реализация M1 world core (2026-11-11), в работе. M2 не начат.
+**Стадия:** M1 world core и локальный транзакционный рефакторинг проверены (2026-11-11). M2 не начат.
 
 ## Идея
 
@@ -28,7 +28,7 @@
 
 **Инженерные документы:** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические детали M1, не новые принятые D-решения.
 
-**M0 design baseline:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Эти документы фиксируют исходные требования и статическую сверку; исполнение движком в M0 не подразумевалось. Текущее покрытие M1 и ограничения перечислены в [M1 review](docs/M1_REVIEW.md).
+**M0 design baseline:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Эти документы фиксируют исходные требования и статическую сверку; исполнение движком в M0 не подразумевалось. Покрытие M1, ограничения и локальный транзакционный рефакторинг описаны в [M1 review](docs/M1_REVIEW.md) и [отчёте рефакторинга](docs/M1_REFACTOR_REPORT.md).
 
 ## Быстрый запуск M1
 

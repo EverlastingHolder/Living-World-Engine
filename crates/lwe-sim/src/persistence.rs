@@ -7,7 +7,7 @@ use std::fmt::{Display, Formatter};
 
 use crate::bootstrap::{AgentPrivateState, WorldBootstrap};
 use crate::engine::{
-    DiagnosticRecord, Engine, EngineState, EngineTask, InputTraceRecord, WorldEvent,
+    DiagnosticRecord, Engine, EngineState, EngineStateRef, EngineTask, InputTraceRecord, WorldEvent,
 };
 use crate::events::{
     EVENT_LOG_ENCODING_VERSION, EVENT_LOG_HASH_ALGORITHM, encode_canonical_jsonl, sha256_hex,
@@ -15,8 +15,8 @@ use crate::events::{
 use crate::model::{RequestId, WorldState};
 use crate::runtime::{Scheduled, SchedulerState, Sequence, SimMinute};
 
-const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v2";
-pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v2";
+const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v3";
+pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v3";
 
 #[derive(Debug)]
 pub enum SnapshotError {
@@ -116,7 +116,7 @@ impl Display for InputTraceError {
 
 impl Error for InputTraceError {}
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SnapshotEnvelope {
     schema_version: String,
@@ -144,31 +144,57 @@ struct SnapshotEnvelope {
     event_log_prefix_sha256: String,
 }
 
+#[derive(Serialize)]
+struct SnapshotEnvelopeRef<'a> {
+    schema_version: &'static str,
+    engine_ruleset_version: &'static str,
+    bootstrap: &'a WorldBootstrap,
+    now_minute: SimMinute,
+    world_facts: &'a WorldState,
+    agent_private_state: &'a AgentPrivateState,
+    active_works: &'static [Value],
+    scheduled_queue: crate::runtime::SchedulerTasksRef<'a, EngineTask>,
+    next_sequence: Sequence,
+    rng_algorithm_id: &'static str,
+    rng_state_hex: String,
+    rng_draw_count: u64,
+    request_ledger: &'a std::collections::BTreeMap<RequestId, crate::engine::RequestRecord>,
+    input_trace: &'a [InputTraceRecord],
+    input_trace_cursor: usize,
+    diagnostics: &'a [DiagnosticRecord],
+    next_event_sequence: u64,
+    next_generated_lot_id: u64,
+    event_log_encoding_version: &'static str,
+    event_log_hash_algorithm: &'static str,
+    event_log_cursor: usize,
+    event_log_prefix_utf8: String,
+    event_log_prefix_sha256: String,
+}
+
 impl SnapshotEnvelope {
-    fn from_state(state: EngineState) -> Result<Self, SnapshotError> {
-        let event_bytes = encode_canonical_jsonl(&state.events)
+    fn from_state(state: EngineStateRef<'_>) -> Result<SnapshotEnvelopeRef<'_>, SnapshotError> {
+        let event_bytes = encode_canonical_jsonl(state.events)
             .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
         let event_log_prefix_utf8 = String::from_utf8(event_bytes)
             .map_err(|error| SnapshotError::EventEncoding(error.to_string()))?;
         let input_trace_cursor = state.input_trace.len();
         let event_log_cursor = state.events.len();
         let event_log_prefix_sha256 = sha256_hex(event_log_prefix_utf8.as_bytes());
-        let rng_algorithm_id = state.rng_algorithm_id;
-        if rng_algorithm_id != state.bootstrap.config.rng_algorithm_id {
+        if state.rng_algorithm_id != state.bootstrap.config.rng_algorithm_id {
             return Err(SnapshotError::BootstrapMismatch);
         }
 
-        Ok(Self {
-            schema_version: SNAPSHOT_SCHEMA_VERSION.to_owned(),
-            engine_ruleset_version: ENGINE_RULESET_VERSION.to_owned(),
+        Ok(SnapshotEnvelopeRef {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            engine_ruleset_version: ENGINE_RULESET_VERSION,
             bootstrap: state.bootstrap,
             now_minute: state.now,
             world_facts: state.world,
             agent_private_state: state.agent_private_state,
-            active_works: Vec::new(),
-            scheduled_queue: state.scheduled.tasks,
-            next_sequence: state.scheduled.next_sequence,
-            rng_algorithm_id,
+            active_works: &[],
+            scheduled_queue: state.scheduled_queue,
+            next_sequence: state.next_sequence,
+            rng_algorithm_id: state.rng_algorithm_id,
             rng_state_hex: state.rng_state_hex,
             rng_draw_count: state.rng_draw_count,
             request_ledger: state.request_ledger,
@@ -177,8 +203,8 @@ impl SnapshotEnvelope {
             diagnostics: state.diagnostics,
             next_event_sequence: state.next_event_sequence,
             next_generated_lot_id: state.next_generated_lot_id,
-            event_log_encoding_version: EVENT_LOG_ENCODING_VERSION.to_owned(),
-            event_log_hash_algorithm: EVENT_LOG_HASH_ALGORITHM.to_owned(),
+            event_log_encoding_version: EVENT_LOG_ENCODING_VERSION,
+            event_log_hash_algorithm: EVENT_LOG_HASH_ALGORITHM,
             event_log_cursor,
             event_log_prefix_utf8,
             event_log_prefix_sha256,
@@ -264,7 +290,7 @@ impl SnapshotEnvelope {
 
 /// Serializes the complete current engine state into a strict versioned snapshot.
 pub fn encode_snapshot(engine: &Engine) -> Result<String, SnapshotError> {
-    let envelope = SnapshotEnvelope::from_state(engine.snapshot_state())?;
+    let envelope = SnapshotEnvelope::from_state(engine.snapshot_ref())?;
     serde_json::to_string(&envelope).map_err(|error| SnapshotError::InvalidJson(error.to_string()))
 }
 
