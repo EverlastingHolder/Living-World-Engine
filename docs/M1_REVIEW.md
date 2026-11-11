@@ -1,6 +1,6 @@
 # M1 world core — implementation review
 
-**Статус:** implementation review for the authorized M1 slice, 2026-11-11. This review records covered behavior and remaining scope; it does not mark M2/M3 criteria complete. D-001–D-032 remain unchanged.
+**Статус:** **M1 завершён и принят 2026-11-11.** PR [#1](https://github.com/EverlastingHolder/Living-World-Engine/pull/1) объединён с `master` (merge commit `28c43a1`), [Rust CI на `master`](https://github.com/EverlastingHolder/Living-World-Engine/actions/runs/42993913463) успешно проверил форматирование, Clippy и тесты. Это приёмка ограниченного M1 world core; возможности M2/M3, в том числе автономность NPC, не объявляются выполненными. Решения D-001–D-032 сохраняются.
 
 ## Acceptance mapping
 
