@@ -1,15 +1,15 @@
 # Rust Engineering Guidelines — проектная спецификация
 
-**Статус:** рекомендации до кода, не принятый D-номер. Rust-проект ещё не создан.
+**Статус:** инженерные рекомендации, не принятый D-номер. M1 workspace создан; изменения этих рекомендаций не меняют D-001–D-032.
 
 **M0 для первого теста:** [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md) конкретизирует формат JSON/JSONL и воспроизводимый `splitmix64_v1` как **инженерный baseline**; это уточняет старое «конкретный PRNG пока не выбран». Точная реализация и проверочные векторы должны быть зафиксированы Rust-тестами в M1/M3.
 
 ## Toolchain и conventions
 
-- **Stable Rust, edition 2024.** Версию компилятора и MSRV фиксировать в `rust-toolchain.toml` **после** согласования запуска разработки и реальной проверки. Пока не объявлять конкретный Rust toolchain установленным или проверенным.
+- **Rust 1.96.1, edition 2024** закреплены в `rust-toolchain.toml` для M1; этот toolchain проверен запуском `cargo check`, rustfmt, Clippy и `cargo test` на bootstrap/runtime-части. Это версия инструментария прототипа, не отдельное решение о MSRV релизов.
 - Rustfmt и Clippy; после создания workspace: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, при необходимости `cargo doc --workspace --no-deps`.
 - Стандартные имена Rust: `snake_case` модули/функции, `PascalCase` типы, `SCREAMING_SNAKE_CASE` константы. API-типы на английском, проектная документация на русском. Для публичных инвариантов писать rustdoc.
-- Начинать со `std`; каждый внешний crate приносит явную пользу. `bevy_ecs`, `serde`, `tokio`, SQLite и конкретный PRNG пока **не выбраны**.
+- Начинать со `std`; каждый внешний crate приносит явную пользу. Для versioned JSON/JSONL snapshots и event traces M1 использует `serde` (`derive`), `serde_json` и `sha2`; разрешённые Cargo версии закреплены в `Cargo.lock`. `bevy_ecs`, `tokio` и SQLite не выбраны и в M1 не нужны. RNG фиксирован отдельно в M0-контракте как `splitmix64_v1`.
 
 ## Типы, владение и инварианты
 

@@ -1,6 +1,6 @@
 # Living World Engine — instructions for Codex and coding agents
 
-**Current phase: concept and engineering design. There is no Rust code yet.** Do not create Cargo projects, source files, tests or CI until the user explicitly authorizes implementation. Documentation-only tasks may update relevant Markdown files.
+**Current phase: authorized M1 implementation (2026-11-11), in progress.** The user authorized the M1 world-core milestone on branch `feat/m1-world-core`; M2 and later milestones remain out of scope and require separate authorization. Keep M0 design records distinct from implementation evidence, and report only checks actually run. Do not treat completion of M1 as authorization to start another milestone.
 
 ## Purpose and accepted boundaries
 
@@ -47,7 +47,7 @@ Do not reread all specifications for a small typo. Accepted D-decisions outrank 
 
 ## Tests, checks and review
 
-Once a Cargo workspace exists, run checks relevant to changed Rust code:
+The M1 Cargo workspace is established. Run checks relevant to changed Rust code:
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`

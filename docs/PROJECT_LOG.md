@@ -2,6 +2,16 @@
 
 Здесь фиксируются результаты обсуждений, изменения направления, новые идеи и ближайшие вопросы. Подробные принципы находятся в других документах.
 
+## 2026-11-11 — M1: начата реализация world core
+
+**Авторизация и границы:** Пользователь отдельно разрешил реализовать M1 на ветке `feat/m1-world-core`; push/merge не выполняются. D-001–D-032 сохраняются; M2 и NPC AI остаются вне scope.
+
+**Подготовлено:** В managed worktree создан минимальный Rust 2024 workspace с `lwe-sim`, закреплён Rust 1.96.1, выбраны `serde`/`serde_json`/`sha2`; единая временная семантика — включительный `advance_to(target)`. Уточнены контракт SHA-256 для factual JSONL и разделение сквозных C/E критериев M1/M2.
+
+**Проверки:** Финальные свежие `cargo fmt --all -- --check` и `cargo clippy --workspace --all-targets -- -D warnings` прошли; `cargo test --workspace` — **63 passed, 0 failed** (library 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` and doctests 0 each). CLI smoke проверки прошли: default fixture на T=120; demo trace с тремя factual events, N2 в F, перенесённым possession при прежнем legal owner и сохранением общего запаса дерева 12; restore/resume snapshot; replay записанного request-ID conflict; явная ошибка malformed `--until`. Полный перечень ограничений и разбивка C/E/R/S критериев: [M1 review](M1_REVIEW.md).
+
+**Результат этапа:** M1 implementation и документированный review готовы к независимой проверке. Изменения остаются на локальной ветке `feat/m1-world-core`; commit, push и merge не выполнялись. M2/M3 не начаты.
+
 ## 2026-11-10 — M0: проверен fixture и подготовлены технические контракты
 
 **Что сделано:** Проверен вход «Старой переправы» (6 NPC + P, 3 места, 14 лотов, 12 дерева, 11 зерна, 56 монет, обход 300 минут, две 4-часовые стадии ремонта). Добавлены [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md), [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md), [M0_REVIEW.md](M0_REVIEW.md), [reference fixture](../scenarios/old_crossing/fixture.v0.json) и README сценария.

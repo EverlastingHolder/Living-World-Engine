@@ -2,7 +2,7 @@
 
 > Экспериментальный симулятор автономного фэнтезийного мира на Rust.
 
-**Стадия:** проектирование концепции (2026-11-10). Реализация ещё не начата.
+**Стадия:** реализация M1 world core (2026-11-11), в работе. M2 не начат.
 
 ## Идея
 
@@ -26,9 +26,36 @@
 
 ## Документация
 
-**Инженерная подготовка (без Rust-кода):** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические предложения, не новые принятые D-решения.
+**Инженерные документы:** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические детали M1, не новые принятые D-решения.
 
-**M0 подготовлен:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Все эти файлы — спецификации и данные **до** начала Rust-кода; прогоны NPC и тесты движка ещё не проводились.
+**M0 design baseline:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Эти документы фиксируют исходные требования и статическую сверку; исполнение движком в M0 не подразумевалось. Текущее покрытие M1 и ограничения перечислены в [M1 review](docs/M1_REVIEW.md).
+
+## Быстрый запуск M1
+
+Требуется Rust toolchain 1.96.1, закреплённый в `rust-toolchain.toml`. Из корня репозитория:
+
+```sh
+# Если cargo/rustc не доступны из PATH:
+export PATH="$(dirname "$(rustup which --toolchain 1.96.1 rustc)"):$PATH"
+
+cargo run -p lwe-sim --example old_crossing
+```
+
+Команда выводит объективное состояние fixture на T=120. Пример трассы и сохранения:
+
+```sh
+cargo run -p lwe-sim --example old_crossing -- \
+  --inputs scenarios/old_crossing/m1_demo.inputs.jsonl \
+  --until 120 \
+  --snapshot-out /tmp/lwe-m1-snapshot.json \
+  --events-out /tmp/lwe-m1-events.jsonl
+
+cargo run -p lwe-sim --example old_crossing -- \
+  --snapshot-in /tmp/lwe-m1-snapshot.json \
+  --snapshot-out /tmp/lwe-m1-resumed.json
+```
+
+Входной JSONL — упорядоченный tagged trace команд `submit` и `advance_to`. При загрузке snapshot передаваемые `--inputs` записи являются суффиксом после его курсора; без snapshot это полный trace от reference fixture. См. `--help` для параметров. Проверки сборки и известные границы M1 — в [M1 review](docs/M1_REVIEW.md).
 
 
 - [Видение и игровые принципы](docs/VISION.md)
@@ -53,9 +80,9 @@
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
 - [Адаптивная симуляция и тепловой след](docs/ADAPTIVE_SIMULATION.md)
 
-**Перед первым прототипом:** новые пять документов — рабочая спецификация и инженерные рекомендации, **не новые утверждённые архитектурные решения**. Последнее явно принятое решение — D-032. Rust-код не начат; перед его созданием отдельно предупреждаем.
+**Граница этапа:** в M1 реализуется небольшой детерминированный world core и сценарий проверки. Автономные NPC, ремонтные работы, динамические изменения законов и другие части следующих этапов не включены. Последнее явно принятое продуктовое решение — D-032.
 
-**Важно:** документация различает согласованные принципы и технические гипотезы. Rust выбран как направление; библиотеки, способы хранения и интерфейс ещё могут измениться.
+**Важно:** документация различает принятые принципы и инженерные решения конкретной реализации M1. Используемые зависимости и форматы перечислены в M0 контракте и закреплены Cargo.lock.
 
 ## Как продолжать работу
 
