@@ -1,71 +1,73 @@
-# Предлагаемая структура репозитория
+# Структура репозитория
 
-**Статус: инженерное предложение.** Ни Cargo workspace, ни каталоги исходников пока не существуют. Структура ниже — карта ответственности **для будущего начала M1**, не указание создать всё сразу.
-
-**Состояние после M0:** документация и `scenarios/old_crossing/README.md` + `fixture.v0.json` уже существуют; **всё, что относится к Cargo, Rust `src/` и Rust `tests/`, остаётся планом**.
+**Фактическое состояние M1, 2026-11-11.** Пользователь разрешил реализацию только M1. Структура ниже отражает существующую минимальную workspace; M2/M3 каталоги и модули не заводятся заранее. Архитектурные предложения не меняют D-001–D-032.
 
 ```text
 Living-World-Engine/
 ├── AGENTS.md
-├── README.md
-├── docs/                          # концепция, решения, контракты, инженерные спецификации
-├── Cargo.toml                     # workspace — только после согласования начала кода
-├── Cargo.lock                     # lockfile для воспроизводимых запусков
-├── rust-toolchain.toml            # tested stable toolchain на старте M1
+├── Cargo.toml                    # workspace resolver 3
+├── Cargo.lock                    # точные разрешённые версии зависимостей
+├── rust-toolchain.toml           # 1.96.1, edition 2024
 ├── crates/
-│   └── lwe-sim/                   # библиотека: авторитетное состояние и правила
+│   └── lwe-sim/
 │       ├── Cargo.toml
+│       ├── examples/
+│       │   ├── old_crossing.rs   # минимальный runner/save-resume для M1
+│       │   └── m1_perf.rs        # синтетические performance workloads
 │       ├── src/
-│       │   ├── lib.rs             # минимальный публичный фасад
-│       │   ├── model.rs           # идентичности, позиции, запасы, объекты
-│       │   ├── runtime.rs         # clock, scheduler, active works, RNG
-│       │   ├── interaction.rs     # предложения, валидация, разрешение, commit
-│       │   ├── laws.rs            # свойства, применимость, режимы правил
-│       │   ├── agents.rs          # потребности, цели, кандидатные планы
-│       │   ├── knowledge.rs       # личные наблюдения и убеждения
-│       │   ├── events.rs          # факты событий и причинные связи
-│       │   ├── persistence.rs     # snapshots, versions, input traces
-│       │   └── diagnostics.rs     # объяснение решений и доступных сведений
+│       │   ├── lib.rs
+│       │   ├── bootstrap.rs      # scenario-neutral start data and opaque provenance
+│       │   ├── engine.rs         # публичный координатор заявок, времени и restore
+│       │   ├── engine/
+│       │   │   ├── changes.rs    # подготовленные и проверенные M1 изменения
+│       │   │   ├── rules.rs      # правила перемещения и передачи possession
+│       │   │   ├── state.rs      # состояние restore и borrowed snapshot view
+│       │   │   ├── transaction.rs # журнал отмены затронутых изменений
+│       │   │   ├── types.rs      # типы запросов, событий и задач
+│       │   │   ├── validation.rs # restore-проверки и локальные индексы
+│       │   │   └── tests.rs      # unit tests coordinator
+│       │   ├── events.rs         # canonical JSONL и SHA-256
+│       │   ├── fixture.rs        # reference fixture и её пассивные данные
+│       │   ├── model.rs          # типизированные ID и world facts
+│       │   ├── persistence.rs    # versioned snapshot и ordered JSONL traces
+│       │   └── runtime.rs        # минуты, очередь, seeded RNG
 │       └── tests/
-│           ├── contracts.rs      # C1–C10 по мере реализации
-│           ├── determinism.rs
-│           └── old_crossing.rs   # S1–S12 по мере реализации
-├── apps/
-│   └── lwe-cli/
-│       ├── Cargo.toml
-│       └── src/main.rs            # только запуск, ввод и отображение
+│           ├── adversarial.rs
+│           ├── contracts.rs
+│           ├── m1_review_regressions.rs
+│           ├── old_crossing.rs
+│           ├── persistence.rs
+│           └── runtime.rs
+├── docs/
+│   └── ...                       # требования, контракты, решения и обзоры
 └── scenarios/
     └── old_crossing/
-        └── README.md              # описание fixture; формат данных ещё не выбран
+        ├── fixture.v0.json
+        └── m1_demo.inputs.jsonl
 ```
 
-Не создавать пустые файлы «для красоты». На M1 начать с необходимых модулей; большие `*.rs` со временем превратить в каталоги и подмодули, когда это оправдано.
+Workspace содержит один crate `lwe-sim`; отдельного CLI crate нет. Runner — Cargo example над библиотекой и не меняет авторитетное состояние самостоятельно. На старте используются только `serde` с derive, `serde_json` и `sha2`; точные версии зафиксированы в Cargo.lock. Сеть, база данных, ECS, async runtime и LLM-интеграция не входят в M1. `m1_perf` измеряет локальные синтетические сценарии; он не является частью симуляции.
 
-## Ответственность и зависимости
+## Владение модулями
 
-| Изменение | Владелец |
+| Модуль | Ответственность M1 |
 |---|---|
-| Факты, ID, местоположение, физические объекты, запасы | `model` |
-| Игровые минуты, порядок отложенных работ, PRNG | `runtime` |
-| Интерпретация, проверка, резолвинг, атомарный переход | `interaction` |
-| Свойства, законы, активный законный режим | `laws` |
-| Цели, выбор замысла, перепланирование NPC | `agents` |
-| Память, ограниченное знание, наблюдения | `knowledge` + `events` |
-| Достоверные события, причины, наблюдаемость | `events` + `diagnostics` |
-| Сохранение и восстановление runtime/состояния | `persistence` |
-| Определения начальных данных и тестовых ветвей | `scenarios/old_crossing` |
-| Параметры командной строки, человекочитаемые отчёты | `apps/lwe-cli` |
+| `bootstrap` | общий world config, initial passive agent payloads и optional opaque scenario metadata |
+| `model` | ID, сущности, позиции, маршруты, структуры, запасы и валидаторы фактов |
+| `runtime` | игровая минута, очередь с устойчивой последовательностью, SplitMix64 v1 |
+| `fixture` | strict Old Crossing v0 loader и адаптер к generic bootstrap |
+| `engine` | публичный координатор; private submodules разделяют подготовку изменений, M1-правила, отменяемую транзакцию, restore и валидацию |
+| `events` | стабильная сериализация JSONL и SHA-256-префикс журнала фактов |
+| `persistence` | проверяемые snapshot, input trace, factual event log и diagnostics |
+| `examples/old_crossing` | чтение аргументов, применение trace и отображение результатов |
+| `examples/m1_perf` | повторяемые synthetic measurements handoff, очереди и restore |
 
-Правило зависимостей: `lwe-cli -> lwe-sim`; никогда наоборот. Модель не знает CLI, конкретных имён NPC или формата хранения. Агентный модуль не пишет факты напрямую. Storage и диагностика не становятся самостоятельной версией истины. Сценарий не имеет права подменять общие законы движка специальным флагом «мост починен».
+Current snapshots use `lwe.snapshot.v3` / `lwe-m1-rules-v3`; scheduled arrivals contain an explicit causal `start_event_id`. Versions 1 and 2 are rejected without migration. The transition and measured before/after behavior are recorded in [M1_REFACTOR_REPORT.md](M1_REFACTOR_REPORT.md).
 
-На старте достаточно **двух crates**: библиотека симуляции и CLI. Не заводить по crate на `EntityId`, инвентарь, строительство или агентное правило. Новые crates вводятся только после доказанной технической границы (переиспользование, необходимость разнести зависимости и др.).
+Поздние концепты (автономный выбор целей NPC, длительные работы, ремонт и причинное изменение законов) остаются вне этой структуры, пока не будет отдельно начат следующий этап. Не добавлять пустые каталоги или файлы ради будущей архитектуры.
 
-## Правила тестов и fixtures
+## Тесты и запуск
 
-- Маленькие unit-тесты рядом с кодом. Контрактные и сценарные тесты в `crates/lwe-sim/tests`.
-- Сценарная конфигурация содержит реальные свойства, стартовые запасы, ограниченное знание и условия, **но не гарантированную историю команд** и не назначенный финал.
-- Не дублировать запасы в fixture и коде как два независимых источника истины; сравнивать результаты по каноническому порядку.
-- Библиотека должна быть запускаема и тестируема без CLI, сети, UI, LLM, внешней БД.
-- Корневой `AGENTS.md` применим ко всему репозиторию; вложенные файлы создавать только при возникновении реальных специфических правил.
+Unit-тесты находятся рядом с модулями; интеграционные проверки — в `crates/lwe-sim/tests`. Сценарий и пример не предписывают сюжетный исход. Запуск: `cargo run -p lwe-sim --example old_crossing`; проверки: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 
-Связанные документы: [ENGINE_ARCHITECTURE.md](ENGINE_ARCHITECTURE.md), [RUST_GUIDELINES.md](RUST_GUIDELINES.md), [PROTOTYPE_READINESS.md](PROTOTYPE_READINESS.md).
+Связанные документы: [ENGINE_ARCHITECTURE.md](ENGINE_ARCHITECTURE.md), [RUST_GUIDELINES.md](RUST_GUIDELINES.md), [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md), [M1_REVIEW.md](M1_REVIEW.md).

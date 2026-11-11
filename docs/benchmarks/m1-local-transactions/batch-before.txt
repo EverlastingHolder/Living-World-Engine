@@ -1,0 +1,7 @@
+profile=release,repetitions=7,advance_batch_calls=1000
+advance_batch_correctness,size=100,calls=1000,trace=1100,events=0,now=0,snapshot_sha256=ddb3377c43c4627cf45f9ccac285007b0b01331a88c39e5331bdf1049492b34b
+advance_no_due_batch,size=100,calls=1000,median_batch_ns=34026542,median_amortized_call_ns=34026,raw_batch_ns=[64240000,38239417,34000750,34037625,34026542,33853042,33836459],raw_amortized_call_ns=[64240,38239,34000,34037,34026,33853,33836]
+advance_batch_correctness,size=1000,calls=1000,trace=2000,events=0,now=0,snapshot_sha256=8f540b7250d35142d3840cc9d35df5448b17c81383db793237289d55254e0701
+advance_no_due_batch,size=1000,calls=1000,median_batch_ns=294739625,median_amortized_call_ns=294739,raw_batch_ns=[292000917,291912916,295383833,293029333,297351875,295260541,294739625],raw_amortized_call_ns=[292000,291912,295383,293029,297351,295260,294739]
+advance_batch_correctness,size=5000,calls=1000,trace=6000,events=0,now=0,snapshot_sha256=1152186a550249408d3d9ace175a1a51237830aa7757dc856515cc45288022b1
+advance_no_due_batch,size=5000,calls=1000,median_batch_ns=1516862791,median_amortized_call_ns=1516862,raw_batch_ns=[1507986250,1511570959,1543856542,1502961625,1524559583,1520121250,1516862791],raw_amortized_call_ns=[1507986,1511570,1543856,1502961,1524559,1520121,1516862]

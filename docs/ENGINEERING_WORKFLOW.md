@@ -1,8 +1,8 @@
 # Engineering Workflow — от концепции к Rust-прототипу
 
-**Статус:** рабочий процесс, не новое архитектурное решение. Проект на стадии документации. Как уже зафиксировано в [PROTOTYPE_READINESS.md](PROTOTYPE_READINESS.md), **до начала Rust-кода надо отдельно предупредить пользователя и согласовать старт**.
+**Статус:** рабочий процесс, не новое архитектурное решение. Работать только в явно разрешённом scope; завершение этапа не разрешает автоматически начинать следующий. Текущий статус проекта см. в [PROJECT_LOG.md](PROJECT_LOG.md).
 
-**M0:** спецификация и reference fixture подготовлены, см. [M0_REVIEW.md](M0_REVIEW.md) и [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md). Это допуск к обсуждению M1, не авторизация писать код; матрица будущих тестов — [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md).
+**M0 baseline and implementation plans:** спецификация и reference fixture описаны в [M0_REVIEW.md](M0_REVIEW.md), [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md) и [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md). Task-specific implementation or refactoring steps belong in the applicable existing plan under [superpowers/plans/](superpowers/plans/); a plan does not expand authorization.
 
 ## Разделение источников
 

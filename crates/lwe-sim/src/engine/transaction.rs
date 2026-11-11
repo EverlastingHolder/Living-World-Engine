@@ -1,0 +1,81 @@
+use super::*;
+use crate::runtime::SchedulerUndoLog;
+
+pub(super) enum EngineUndo {
+    ActorPosition {
+        actor_id: ActorId,
+        previous: Position,
+    },
+    StockLot {
+        lot_id: StockLotId,
+        previous: Option<StockLot>,
+    },
+    RequestStatus {
+        request_id: RequestId,
+        previous: RequestStatus,
+    },
+}
+
+pub(super) struct AdvanceJournal {
+    pub(super) scheduler: SchedulerUndoLog<EngineTask>,
+    now: SimMinute,
+    rng: SplitMix64,
+    next_event_sequence: u64,
+    next_generated_lot_id: u64,
+    events_len: usize,
+    diagnostics_len: usize,
+    input_trace_len: usize,
+    pub(super) undo: Vec<EngineUndo>,
+    pub(super) appended_event_ids: Vec<EventId>,
+}
+
+impl AdvanceJournal {
+    pub(super) fn new(engine: &Engine) -> Self {
+        Self {
+            scheduler: engine.scheduled.undo_log(),
+            now: engine.now,
+            rng: engine.rng,
+            next_event_sequence: engine.next_event_sequence,
+            next_generated_lot_id: engine.next_generated_lot_id,
+            events_len: engine.events.len(),
+            diagnostics_len: engine.diagnostics.len(),
+            input_trace_len: engine.input_trace.len(),
+            undo: Vec::new(),
+            appended_event_ids: Vec::new(),
+        }
+    }
+
+    pub(super) fn rollback(self, engine: &mut Engine) {
+        for undo in self.undo.into_iter().rev() {
+            match undo {
+                EngineUndo::ActorPosition { actor_id, previous } => {
+                    let _ = engine
+                        .world
+                        .replace_actor_position_for_engine(&actor_id, previous);
+                }
+                EngineUndo::StockLot { lot_id, previous } => {
+                    engine.world.restore_stock_lot_for_engine(&lot_id, previous);
+                }
+                EngineUndo::RequestStatus {
+                    request_id,
+                    previous,
+                } => {
+                    if let Some(record) = engine.request_ledger.get_mut(&request_id) {
+                        record.status = previous;
+                    }
+                }
+            }
+        }
+        engine.scheduled.rollback(self.scheduler);
+        for event_id in self.appended_event_ids {
+            engine.event_index.remove(&event_id);
+        }
+        engine.events.truncate(self.events_len);
+        engine.diagnostics.truncate(self.diagnostics_len);
+        engine.input_trace.truncate(self.input_trace_len);
+        engine.now = self.now;
+        engine.rng = self.rng;
+        engine.next_event_sequence = self.next_event_sequence;
+        engine.next_generated_lot_id = self.next_generated_lot_id;
+    }
+}

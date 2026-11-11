@@ -2,6 +2,28 @@
 
 Здесь фиксируются результаты обсуждений, изменения направления, новые идеи и ближайшие вопросы. Подробные принципы находятся в других документах.
 
+## 2026-11-11 — очищены постоянные инструкции Codex
+
+Сокращён корневой `AGENTS.md`: оставлены устойчивые границы проекта, scope-правило и ссылки на документы, выбранные по задаче. Подробные Rust-практики и проверки принадлежат `RUST_GUIDELINES.md`, архитектурные правила — `ENGINE_ARCHITECTURE.md`, а конкретные M1 шаги остаются в существующем плане. В `ENGINEERING_WORKFLOW.md` удалены утверждения о документационном статусе и отсутствии авторизации; текущий статус ведётся здесь. D-001–D-032 и scope реализации не изменялись. Это документационная правка; Cargo-проверки не запускались.
+
+## 2026-11-11 — M1 architecture-review follow-up
+
+**Изменения M1:** добавлен scenario-neutral `WorldBootstrap`/`WorldConfig` с optional opaque `ScenarioMetadata`; строгий Old Crossing v0 loader стал адаптером, который сохраняет исходные сценарные данные, а core валидирует только generic bootstrap/world capabilities. Immutable initial per-agent payload и текущий opaque `AgentPrivateState` теперь отдельны; M1 сохраняет их, валидирует actor keys и не реализует NPC knowledge behavior. Snapshot/rules повышены до v2, старый snapshot явно отклоняется; алгоритм canonical JSONL/SHA-256 не менялся.
+
+**Границы:** D-001–D-032 не менялись; не добавлялись NPC reasoning, belief updates, новые игровые системы или зависимости. Optional scenario metadata может отсутствовать, а неизвестные поля его opaque JSON payload сохраняются. Структурно неизвестные поля snapshot по-прежнему дают явную ошибку.
+
+**Проверки текущего среза:** targeted suites прошли: engine unit tests — 17/17; `contracts` — 14/14; `m1_review_regressions` — 9/9; `persistence` — 11/11. Свежие `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` и `cargo test --workspace` прошли; итог тестов — **91 passed, 0 failed** (22 unit, 16 adversarial, 14 contracts, 7 args, 9 regressions, 11 persistence, 12 runtime; doctests 0). CLI smoke подтвердил snapshot/rules v2, состояние T=120 с N2 в F и тремя событиями, restore/resume на T=120 и явный отказ snapshot v1. `git diff --check` прошёл. Детали и границы свидетельств — в [M1 review](M1_REVIEW.md).
+
+## 2026-11-11 — M1: начата реализация world core
+
+**Авторизация и границы:** Пользователь отдельно разрешил реализовать M1 на ветке `feat/m1-world-core`; push/merge не выполняются. D-001–D-032 сохраняются; M2 и NPC AI остаются вне scope.
+
+**Подготовлено:** В managed worktree создан минимальный Rust 2024 workspace с `lwe-sim`, закреплён Rust 1.96.1, выбраны `serde`/`serde_json`/`sha2`; единая временная семантика — включительный `advance_to(target)`. Уточнены контракт SHA-256 для factual JSONL и разделение сквозных C/E критериев M1/M2.
+
+**Проверки первоначальной реализации до architecture-review follow-up:** свежие `cargo fmt --all -- --check` и `cargo clippy --workspace --all-targets -- -D warnings` прошли; `cargo test --workspace` — **63 passed, 0 failed** (library 8, adversarial 16, contracts 14, example argument parsing 7, persistence 6, runtime 12; helper-only `old_crossing` and doctests 0 each). CLI smoke проверки прошли: default fixture на T=120; demo trace с тремя factual events, N2 в F, перенесённым possession при прежнем legal owner и сохранением общего запаса дерева 12; restore/resume snapshot; replay записанного request-ID conflict; явная ошибка malformed `--until`. Проверки follow-up записываются выше; полный перечень ограничений и разбивка C/E/R/S критериев: [M1 review](M1_REVIEW.md).
+
+**Статус:** архитектурный follow-up прошёл свежую workspace verification и независимый просмотр diff без блокеров. Изменения остаются на локальной ветке `feat/m1-world-core`; push/merge не выполнялись. M2/M3 не начаты.
+
 ## 2026-11-10 — M0: проверен fixture и подготовлены технические контракты
 
 **Что сделано:** Проверен вход «Старой переправы» (6 NPC + P, 3 места, 14 лотов, 12 дерева, 11 зерна, 56 монет, обход 300 минут, две 4-часовые стадии ремонта). Добавлены [M0_IMPLEMENTATION_CONTRACT.md](M0_IMPLEMENTATION_CONTRACT.md), [M0_ACCEPTANCE_MATRIX.md](M0_ACCEPTANCE_MATRIX.md), [M0_REVIEW.md](M0_REVIEW.md), [reference fixture](../scenarios/old_crossing/fixture.v0.json) и README сценария.
@@ -356,3 +378,23 @@
 - Изменения архитектуры — в `ARCHITECTURE.md`, границ MVP — в `MVP.md`.
 - Устаревшие решения не удаляются без следа: нужна запись о замене.
 - Здесь храним не весь диалог, а выводы, причины и следующие действия.
+
+## 2026-11-11 — M1 local transaction refactor
+
+**Scope:** Authorized M1-only internal refactor on `feat/m1-world-core`. D-001–D-032 and public simulation behavior remain unchanged; M2 and NPC AI remain out of scope.
+
+**Implementation:** The engine now has a coordinator and focused modules for changes, rules, state, transactions, types, and restore validation. Mutations journal touched entities, scheduler operations, allocator values, request statuses, and append-only histories so due-task advancement can roll back atomically without cloning the full engine/world/queue. The scheduler is an ordered `BTreeMap`; runtime event lookups use a derived, nonserialized index. Snapshot production encoding serializes a borrowed engine view. Transit tasks carry an explicit `start_event_id`; snapshot/rules versions advanced to v3, and v1/v2 are rejected without migration. Event IDs remain opaque; parent links express causality and gaps are allowed.
+
+**Performance evidence:** On Apple M1 / 16 GiB / macOS 27.2 arm64 / Rust 1.96.1 release, seven-sample medians compared a clean archive of `cab791c` to the refactor. Handoff submit at 100/1,000/5,000 actors measured 0.280/2.828/8.646 ms before and 0.025/0.020/0.024 ms after. Restore at 5,000 queued tasks measured 23.487 ms before and 20.071 ms after; restore at 2,000 events measured 21.418 ms before and 16.343 ms after. All 12 normalized snapshot digests matched; batch no-due measurements and limits are detailed in [M1 refactor report](M1_REFACTOR_REPORT.md) with raw samples under `docs/benchmarks/m1-local-transactions/`.
+
+**Verification:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**97 passed, 0 failed**), CLI v3 demo/save-restore/v2 rejection checks, and `git diff --check` passed. The 97 tests comprise 25 library unit, 16 adversarial, 14 contracts, 7 example argument parsing, 10 review regressions, 13 persistence, and 12 runtime tests; helper and doctest targets contain 0 tests.
+
+**Remaining full clones:** Production bootstrap initialization copies the initial world and private payload into independently mutable current state while retaining immutable bootstrap provenance. The full owned snapshot checkpoint is test-only. Production snapshot encoding borrows world, ledger, scheduler tasks, events, traces, and diagnostics; required JSON/event-prefix output buffers are still allocated. M1 changes remain local; no M2 work was started.
+
+## 2026-11-11 — M1 restore decoder optimization
+
+**Scope and result:** Direct typed v3 snapshot decoding, reusable canonical event-prefix validation, and borrowed restore-validation lookups reduce measured decode time for the tested synthetic workloads. Snapshot bytes, canonical JSONL/hash semantics, schema v3 and rules v3 remain unchanged; D-001–D-032 and M1 scope are unchanged.
+
+**Performance evidence:** Against a clean archive of `a2375b4511372f69d80a075a116d24aeaa8e87ed`, seven-sample release medians improved 2.04–2.27× for queues of 100–20,000 tasks and 1.67–1.70× for event histories of 200–5,000 records. All nine before/after snapshot lengths and SHA-256 digests matched. Methods, limitations and raw samples are in [M1 restore optimization report](M1_RESTORE_OPTIMIZATION_REPORT.md) and `benchmarks/m1-restore-optimization/`.
+
+**Verification:** Rust 1.96.1 `cargo fmt --all -- --check`, workspace Clippy with warnings denied, and `cargo test --workspace` passed (**109 passed, 0 failed**). CLI v3 save/resume smoke confirmed T=120, three factual events, and equal factual prefix hash/world state; the resume trace records one additional `AdvanceTo(120)`. `git diff --check` passed. No M2 work started.

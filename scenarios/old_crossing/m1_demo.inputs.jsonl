@@ -1,0 +1,3 @@
+{"kind":"submit","payload":{"request_id":"M1-DEMO-TRANSFER-001","actor_id":"N1","desired_effects":[{"kind":"owner_authorized_possession_transfer","payload":{"stock_lot_id":"LOT_N1_WOOD","quantity":1,"target_actor_id":"N2"}}],"referenced_entities":["LOT_N1_WOOD","N2"],"method_hint":"owner_authorized_possession_transfer","preconditions_from_actor_view":null,"submitted_at_minute":0}}
+{"kind":"submit","payload":{"request_id":"M1-DEMO-TRAVEL-001","actor_id":"N2","desired_effects":[{"kind":"begin_travel","payload":{"route_id":"ROUTE_AF"}}],"referenced_entities":["ROUTE_AF"],"method_hint":"begin_travel","preconditions_from_actor_view":null,"submitted_at_minute":0}}
+{"kind":"advance_to","payload":120}
