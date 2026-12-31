@@ -34,7 +34,12 @@ fn sample(n: usize, future: bool) -> (u128, Vec<u8>) {
     assert_eq!(engine.now(), SimMinute::new(1));
     assert_eq!(engine.world(), &world);
     assert_eq!(engine.input_trace().len(), n + 1);
-    assert!(engine.diagnostics().is_empty());
+    assert_eq!(engine.diagnostics().len(), n);
+    for (i, diagnostic) in engine.diagnostics().iter().enumerate() {
+        assert_eq!(diagnostic.request_id, RequestId::new(format!("OBS-{i:08}")));
+        assert_eq!(diagnostic.disposition, Some(Disposition::Succeeded));
+        assert!(diagnostic.diagnostic_cause.is_none());
+    }
     assert_eq!(engine.events().len(), n);
     for (i, event) in engine.events().iter().enumerate() {
         assert_eq!(event.request_id, Some(RequestId::new(format!("OBS-{i:08}"))));
