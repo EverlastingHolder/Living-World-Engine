@@ -1,0 +1,21 @@
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running unittests src/lib.rs (/tmp/lwe-knowledge-cost.ceRh0vy0/B/target/release/deps/lwe_sim-8ea2b892c0329b4a)
+
+running 1 test
+test engine::tests::failed_advance_restores_knowledge_and_all_other_state ... FAILED
+
+failures:
+
+---- engine::tests::failed_advance_restores_knowledge_and_all_other_state stdout ----
+
+thread 'engine::tests::failed_advance_restores_knowledge_and_all_other_state' (6987701) panicked at crates/lwe-sim/src/engine/tests.rs:715:5:
+rollback must restore the complete snapshot
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::tests::failed_advance_restores_knowledge_and_all_other_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p lwe-sim --lib`

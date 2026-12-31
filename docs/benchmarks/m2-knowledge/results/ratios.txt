@@ -1,0 +1,2 @@
+A→B: immediate speedup=22.243x, B growth=2.125x, scheduled B/A=0.998x
+B→A: immediate speedup=18.469x, B growth=2.448x, scheduled B/A=0.989x
