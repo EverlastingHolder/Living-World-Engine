@@ -64,7 +64,7 @@ impl Engine {
         self.repairs.get(id)
     }
 
-    fn emit_repair(
+    pub(super) fn emit_event(
         &mut self,
         kind: WorldEventKind,
         actor: Option<ActorId>,
@@ -97,7 +97,7 @@ impl Engine {
         Ok(id)
     }
 
-    fn at_structure(&self, actor: &ActorId, id: &StructureId) -> bool {
+    pub(super) fn at_structure(&self, actor: &ActorId, id: &StructureId) -> bool {
         let Some(structure) = self.world.structure(id) else {
             return false;
         };
@@ -311,7 +311,7 @@ impl Engine {
             )
             .map_err(|e| ChangeError::Fatal(EngineError::Schedule(e)))?;
         let event = self
-            .emit_repair(
+            .emit_event(
                 WorldEventKind::RepairStarted {
                     structure_id: id.clone(),
                     generation,
@@ -380,7 +380,7 @@ impl Engine {
                 lot_id: p.lot_id,
             }
         };
-        self.emit_repair(
+        self.emit_event(
             kind,
             Some(actor.clone()),
             Some(request.clone()),
@@ -390,7 +390,7 @@ impl Engine {
         .map_err(ChangeError::Fatal)
     }
 
-    fn finish_repair_request(
+    pub(super) fn finish_scheduled_request(
         &mut self,
         request: &RequestId,
         disposition: Disposition,
@@ -429,7 +429,7 @@ impl Engine {
             .map(|(id, w)| (id.clone(), w.clone()))
             .collect();
         for (id, work) in invalid {
-            self.emit_repair(
+            self.emit_event(
                 WorldEventKind::RepairInterrupted {
                     structure_id: id.clone(),
                     generation: work.generation,
@@ -442,7 +442,7 @@ impl Engine {
             if let Some(current) = self.repairs.get_mut(&id) {
                 current.status = RepairStatus::Interrupted;
             }
-            self.finish_repair_request(&work.request_id, Disposition::Interrupted, journal)?;
+            self.finish_scheduled_request(&work.request_id, Disposition::Interrupted, journal)?;
         }
         Ok(())
     }
@@ -504,7 +504,7 @@ impl Engine {
             previous,
         });
         let completed = work.completed_checkpoints + 1;
-        self.emit_repair(
+        self.emit_event(
             WorldEventKind::RepairCheckpoint {
                 structure_id: id.clone(),
                 generation,
@@ -523,7 +523,7 @@ impl Engine {
         current.completed_checkpoints = completed;
         if completed == calibration.checkpoints_per_stage {
             current.status = RepairStatus::Completed;
-            self.emit_repair(
+            self.emit_event(
                 WorldEventKind::RepairStageCompleted {
                     structure_id: id,
                     generation,
@@ -533,7 +533,7 @@ impl Engine {
                 vec![work.start_event],
                 journal,
             )?;
-            self.finish_repair_request(&work.request_id, Disposition::Succeeded, journal)?;
+            self.finish_scheduled_request(&work.request_id, Disposition::Succeeded, journal)?;
         } else {
             let due = self
                 .now

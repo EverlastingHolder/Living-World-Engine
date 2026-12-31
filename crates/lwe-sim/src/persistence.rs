@@ -127,6 +127,9 @@ struct SnapshotEnvelope {
     now_minute: SimMinute,
     world_facts: WorldState,
     agent_private_state: AgentPrivateState,
+    knowledge:
+        std::collections::BTreeMap<crate::model::ActorId, Vec<crate::engine::KnowledgeRecord>>,
+    messages: std::collections::BTreeMap<RequestId, crate::engine::Message>,
     active_works: std::collections::BTreeMap<crate::model::StructureId, crate::engine::RepairWork>,
     consumption_grants:
         std::collections::BTreeMap<crate::model::StockLotId, crate::engine::ConsumptionGrant>,
@@ -291,6 +294,9 @@ struct SnapshotEnvelopeRef<'a> {
     now_minute: SimMinute,
     world_facts: &'a WorldState,
     agent_private_state: &'a AgentPrivateState,
+    knowledge:
+        &'a std::collections::BTreeMap<crate::model::ActorId, Vec<crate::engine::KnowledgeRecord>>,
+    messages: &'a std::collections::BTreeMap<RequestId, crate::engine::Message>,
     active_works:
         &'a std::collections::BTreeMap<crate::model::StructureId, crate::engine::RepairWork>,
     consumption_grants:
@@ -333,6 +339,8 @@ impl SnapshotEnvelope {
             now_minute: state.now,
             world_facts: state.world,
             agent_private_state: state.agent_private_state,
+            knowledge: state.knowledge,
+            messages: state.messages,
             active_works: state.repairs,
             consumption_grants: state.grants,
             scheduled_queue: state.scheduled_queue,
@@ -399,6 +407,8 @@ impl SnapshotEnvelope {
         }
 
         Engine::restore(EngineState {
+            knowledge: self.knowledge,
+            messages: self.messages,
             repairs: self.active_works,
             grants: self.consumption_grants,
             bootstrap: self.bootstrap,

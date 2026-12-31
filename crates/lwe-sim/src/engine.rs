@@ -1,6 +1,7 @@
 //! Authoritative simulation engine coordinator.
 
 mod changes;
+mod knowledge;
 mod repair;
 mod rules;
 mod state;
@@ -12,6 +13,8 @@ mod types;
 mod validation;
 
 use changes::{ChangeError, TransitArrivalTask, ValidatedChange};
+pub(crate) use knowledge::Message;
+pub use knowledge::{KnowledgeRecord, KnowledgeSource};
 pub(crate) use repair::ConsumptionGrant;
 pub use repair::{RepairStatus, RepairWork};
 use rules::{TransferPayload, TravelPayload};
@@ -55,6 +58,8 @@ pub struct Engine {
     next_generated_lot_id: u64,
     repairs: BTreeMap<crate::model::StructureId, RepairWork>,
     consumption_grants: BTreeMap<StockLotId, ConsumptionGrant>,
+    knowledge: BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    messages: BTreeMap<RequestId, Message>,
 }
 
 impl Engine {
@@ -90,6 +95,8 @@ impl Engine {
             next_generated_lot_id: 0,
             repairs: BTreeMap::new(),
             consumption_grants: BTreeMap::new(),
+            knowledge: BTreeMap::new(),
+            messages: BTreeMap::new(),
         })
     }
 
@@ -223,6 +230,9 @@ impl Engine {
             self.now = task.due;
             let result = match task.payload {
                 EngineTask::Input(proposal) => self.process_input(proposal, &mut journal),
+                EngineTask::MessageDelivery { request_id } => {
+                    self.deliver_message(request_id, &mut journal)
+                }
                 EngineTask::RepairCheckpoint {
                     structure_id,
                     generation,
@@ -272,9 +282,10 @@ impl Engine {
                 request_id: proposal.request_id.clone(),
                 previous: record.status.clone(),
             });
-            record.status = if self.repairs.values().any(|work| {
-                work.request_id == proposal.request_id && work.status == RepairStatus::Scheduled
-            }) {
+            record.status = if self.messages.contains_key(&proposal.request_id)
+                || self.repairs.values().any(|work| {
+                    work.request_id == proposal.request_id && work.status == RepairStatus::Scheduled
+                }) {
                 RequestStatus::Scheduled(resolution.clone())
             } else {
                 RequestStatus::Resolved(resolution.clone())
@@ -283,6 +294,7 @@ impl Engine {
             return Err(EngineError::CorruptRequestLedger);
         }
         self.interrupt_invalid_repairs(journal)?;
+        self.interrupt_messages(journal)?;
         self.diagnostics.push(DiagnosticRecord {
             at_minute: self.now,
             request_id: proposal.request_id,

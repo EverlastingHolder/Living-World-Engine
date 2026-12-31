@@ -53,6 +53,22 @@ pub enum WorldEventKind {
         origin: crate::model::LocationId,
         destination: crate::model::LocationId,
     },
+    StructureObserved {
+        structure_id: crate::model::StructureId,
+        condition: u16,
+    },
+    MessageStarted {
+        recipient_id: ActorId,
+        structure_id: crate::model::StructureId,
+        condition: u16,
+    },
+    MessageDelivered {
+        recipient_id: ActorId,
+        structure_id: crate::model::StructureId,
+    },
+    MessageInterrupted {
+        recipient_id: ActorId,
+    },
     RepairStarted {
         structure_id: crate::model::StructureId,
         generation: u64,
@@ -170,6 +186,9 @@ pub struct DiagnosticRecord {
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
 pub(crate) enum EngineTask {
     Input(ProposedInteraction),
+    MessageDelivery {
+        request_id: RequestId,
+    },
     RepairCheckpoint {
         structure_id: crate::model::StructureId,
         generation: u64,

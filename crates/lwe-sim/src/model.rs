@@ -136,6 +136,38 @@ impl ProposedInteraction {
         proposal
     }
 
+    pub fn observe_structure(
+        request_id: RequestId,
+        actor_id: ActorId,
+        structure_id: StructureId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "observe_structure",
+            serde_json::json!({"structure_id":structure_id}),
+            at,
+        )
+    }
+
+    pub fn tell_condition(
+        request_id: RequestId,
+        actor_id: ActorId,
+        recipient_id: ActorId,
+        structure_id: StructureId,
+        condition: u16,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "tell_condition",
+            serde_json::json!({"recipient_id":recipient_id,"structure_id":structure_id,"condition":condition}),
+            at,
+        )
+    }
+
     pub fn start_repair(
         request_id: RequestId,
         actor_id: ActorId,

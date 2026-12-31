@@ -265,12 +265,20 @@ pub(super) fn validate_events(
             };
             let valid_status = match &record.status {
                 RequestStatus::Scheduled(_) => {
-                    matches!(event.kind, WorldEventKind::RepairStarted { .. })
+                    matches!(
+                        event.kind,
+                        WorldEventKind::RepairStarted { .. }
+                            | WorldEventKind::MessageStarted { .. }
+                    )
                 }
                 RequestStatus::Resolved(r) => {
                     r.disposition == Disposition::Succeeded
                         || (r.disposition == Disposition::Interrupted
-                            && matches!(event.kind, WorldEventKind::RepairStarted { .. }))
+                            && matches!(
+                                event.kind,
+                                WorldEventKind::RepairStarted { .. }
+                                    | WorldEventKind::MessageStarted { .. }
+                            ))
                         || (r.disposition == Disposition::AttemptFailed
                             && matches!(event.kind, WorldEventKind::TravelBlocked { .. }))
                 }
@@ -466,6 +474,18 @@ fn validate_current_event_producer(
                         return Err(EngineError::InvalidEventLog);
                     }
                 }
+                (WorldEventKind::StructureObserved { .. }, "observe_structure")
+                | (WorldEventKind::MessageStarted { .. }, "tell_condition") => {
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
                 (WorldEventKind::RepairStarted { .. }, "start_repair")
                 | (WorldEventKind::ConsumptionGranted { .. }, "grant_consumption")
                 | (WorldEventKind::ConsumptionRevoked { .. }, "revoke_consumption") => {
@@ -524,6 +544,24 @@ fn validate_current_event_producer(
                     }
                 }
                 _ => return Err(EngineError::InvalidEventLog),
+            }
+        }
+        CausalOrigin::PhysicalProcess
+            if matches!(
+                event.kind,
+                WorldEventKind::MessageDelivered { .. } | WorldEventKind::MessageInterrupted { .. }
+            ) =>
+        {
+            let [parent] = event.parent_event_ids.as_slice() else {
+                return Err(EngineError::InvalidEventLog);
+            };
+            if event.actor_id.is_some()
+                || event.request_id.is_some()
+                || !event_by_id
+                    .get(parent)
+                    .is_some_and(|e| matches!(e.kind, WorldEventKind::MessageStarted { .. }))
+            {
+                return Err(EngineError::InvalidEventLog);
             }
         }
         CausalOrigin::PhysicalProcess

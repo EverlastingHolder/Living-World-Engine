@@ -21,6 +21,8 @@ pub(super) enum EngineUndo {
 }
 
 pub(super) struct AdvanceJournal {
+    knowledge: BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    messages: BTreeMap<RequestId, Message>,
     repairs: BTreeMap<crate::model::StructureId, RepairWork>,
     grants: BTreeMap<StockLotId, ConsumptionGrant>,
     pub(super) scheduler: SchedulerUndoLog<EngineTask>,
@@ -38,6 +40,8 @@ pub(super) struct AdvanceJournal {
 impl AdvanceJournal {
     pub(super) fn new(engine: &Engine) -> Self {
         Self {
+            knowledge: engine.knowledge.clone(),
+            messages: engine.messages.clone(),
             repairs: engine.repairs.clone(),
             grants: engine.consumption_grants.clone(),
             scheduler: engine.scheduled.undo_log(),
@@ -79,6 +83,8 @@ impl AdvanceJournal {
                 }
             }
         }
+        engine.knowledge = self.knowledge;
+        engine.messages = self.messages;
         engine.repairs = self.repairs;
         engine.consumption_grants = self.grants;
         engine.scheduled.rollback(self.scheduler);

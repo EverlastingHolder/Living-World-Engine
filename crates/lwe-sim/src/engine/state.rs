@@ -4,6 +4,8 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EngineState {
+    pub knowledge: BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    pub messages: BTreeMap<RequestId, Message>,
     pub repairs: BTreeMap<crate::model::StructureId, RepairWork>,
     pub grants: BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: WorldBootstrap,
@@ -25,6 +27,8 @@ pub(crate) struct EngineState {
 /// Borrowed snapshot view used by persistence without cloning the world or history.
 #[derive(Serialize)]
 pub(crate) struct EngineStateRef<'a> {
+    pub knowledge: &'a BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    pub messages: &'a BTreeMap<RequestId, Message>,
     pub repairs: &'a BTreeMap<crate::model::StructureId, RepairWork>,
     pub grants: &'a BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: &'a WorldBootstrap,
@@ -47,6 +51,8 @@ pub(crate) struct EngineStateRef<'a> {
 impl Engine {
     pub(crate) fn snapshot_ref(&self) -> EngineStateRef<'_> {
         EngineStateRef {
+            knowledge: &self.knowledge,
+            messages: &self.messages,
             repairs: &self.repairs,
             grants: &self.consumption_grants,
             bootstrap: &self.bootstrap,
@@ -70,6 +76,8 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn snapshot_state(&self) -> EngineState {
         EngineState {
+            knowledge: self.knowledge.clone(),
+            messages: self.messages.clone(),
             repairs: self.repairs.clone(),
             grants: self.consumption_grants.clone(),
             bootstrap: self.bootstrap.clone(),
@@ -136,7 +144,9 @@ impl Engine {
                 .apply_input_record(record.clone())
                 .map_err(|_| EngineError::InvalidInputTrace)?;
         }
-        if replay.repairs != state.repairs
+        if replay.knowledge != state.knowledge
+            || replay.messages != state.messages
+            || replay.repairs != state.repairs
             || replay.consumption_grants != state.grants
             || replay.now != state.now
             || replay.world != state.world
@@ -162,6 +172,8 @@ impl Engine {
             .map(|(index, event)| (event.id, index))
             .collect();
         Ok(Self {
+            knowledge: state.knowledge,
+            messages: state.messages,
             repairs: state.repairs,
             consumption_grants: state.grants,
             bootstrap: state.bootstrap,
