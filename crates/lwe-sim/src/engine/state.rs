@@ -4,6 +4,10 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EngineState {
+    pub knowledge: BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    pub messages: BTreeMap<RequestId, Message>,
+    pub repairs: BTreeMap<crate::model::StructureId, RepairWork>,
+    pub grants: BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: WorldBootstrap,
     pub agent_private_state: AgentPrivateState,
     pub world: WorldState,
@@ -23,6 +27,10 @@ pub(crate) struct EngineState {
 /// Borrowed snapshot view used by persistence without cloning the world or history.
 #[derive(Serialize)]
 pub(crate) struct EngineStateRef<'a> {
+    pub knowledge: &'a BTreeMap<ActorId, Vec<KnowledgeRecord>>,
+    pub messages: &'a BTreeMap<RequestId, Message>,
+    pub repairs: &'a BTreeMap<crate::model::StructureId, RepairWork>,
+    pub grants: &'a BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: &'a WorldBootstrap,
     pub agent_private_state: &'a AgentPrivateState,
     pub world: &'a WorldState,
@@ -43,6 +51,10 @@ pub(crate) struct EngineStateRef<'a> {
 impl Engine {
     pub(crate) fn snapshot_ref(&self) -> EngineStateRef<'_> {
         EngineStateRef {
+            knowledge: &self.knowledge,
+            messages: &self.messages,
+            repairs: &self.repairs,
+            grants: &self.consumption_grants,
             bootstrap: &self.bootstrap,
             agent_private_state: &self.agent_private_state,
             world: &self.world,
@@ -64,6 +76,10 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn snapshot_state(&self) -> EngineState {
         EngineState {
+            knowledge: self.knowledge.clone(),
+            messages: self.messages.clone(),
+            repairs: self.repairs.clone(),
+            grants: self.consumption_grants.clone(),
             bootstrap: self.bootstrap.clone(),
             agent_private_state: self.agent_private_state.clone(),
             world: self.world.clone(),
@@ -120,6 +136,33 @@ impl Engine {
             state.now,
         )?;
         validate_event_allocator(state.next_event_sequence, &state.events, &scheduled)?;
+        // Reconstruct historical facts through the same authoritative rules used at runtime.
+        // Opaque M1 private extensions have no input representation and remain independent.
+        let mut replay = Engine::from_bootstrap(state.bootstrap.clone())?;
+        for record in &state.input_trace {
+            replay
+                .apply_input_record(record.clone())
+                .map_err(|_| EngineError::InvalidInputTrace)?;
+        }
+        if replay.knowledge != state.knowledge
+            || replay.messages != state.messages
+            || replay.repairs != state.repairs
+            || replay.consumption_grants != state.grants
+            || replay.now != state.now
+            || replay.world != state.world
+            || replay.scheduled.next_sequence() != scheduled.next_sequence()
+            || !replay.scheduled.iter().eq(scheduled.iter())
+            || replay.request_ledger != state.request_ledger
+            || replay.events != state.events
+            || replay.diagnostics != state.diagnostics
+            || replay.input_trace != state.input_trace
+            || replay.next_event_sequence != state.next_event_sequence
+            || replay.next_generated_lot_id != state.next_generated_lot_id
+            || format!("{:016X}", replay.rng.state()) != state.rng_state_hex
+            || replay.rng.draw_count() != state.rng_draw_count
+        {
+            return Err(EngineError::InvalidEventLog);
+        }
         let rng_state = u64::from_str_radix(&state.rng_state_hex, 16)
             .map_err(|_| EngineError::InvalidRngState)?;
         let event_index = state
@@ -129,6 +172,10 @@ impl Engine {
             .map(|(index, event)| (event.id, index))
             .collect();
         Ok(Self {
+            knowledge: state.knowledge,
+            messages: state.messages,
+            repairs: state.repairs,
+            consumption_grants: state.grants,
             bootstrap: state.bootstrap,
             agent_private_state: state.agent_private_state,
             world: state.world,

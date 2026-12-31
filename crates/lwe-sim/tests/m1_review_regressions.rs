@@ -1,8 +1,6 @@
 use serde_json::{Value, json};
 
-use lwe_sim::engine::{
-    CausalOrigin, Disposition, Engine, EventId, SubmitOutcome, WorldEvent, WorldEventKind,
-};
+use lwe_sim::engine::{CausalOrigin, Engine, EventId, SubmitOutcome, WorldEvent, WorldEventKind};
 use lwe_sim::fixture::load_old_crossing_v0;
 use lwe_sim::model::{
     ActorId, EntityId, LocationId, ProposedInteraction, RequestId, RouteId, StockLotId,
@@ -299,65 +297,25 @@ fn arrival_causality_and_reserved_event_ids_survive_interleaved_snapshot_resume(
 }
 
 #[test]
-fn exhausted_partial_lot_allocator_rejects_without_world_or_event_mutation() {
+fn snapshot_rejects_forged_exhausted_lot_allocator() {
     let engine = Engine::new(load_old_crossing_v0().expect("fixture loads"))
         .expect("fixture engine initializes");
     let mut snapshot = snapshot_value(&engine);
     snapshot["next_generated_lot_id"] = json!(u64::MAX);
-    let mut engine = decode_snapshot(&snapshot.to_string()).expect("allocator state restores");
-    let before_world = engine.world().clone();
-    let before_events = engine.events().to_vec();
-
-    let SubmitOutcome::Resolved(resolution) = engine
-        .submit(ProposedInteraction::transfer_possession(
-            RequestId::new("R_LOT_ALLOCATOR_EXHAUSTED"),
-            ActorId::new("N1"),
-            StockLotId::new("LOT_N1_WOOD"),
-            1,
-            ActorId::new("N2"),
-            SimMinute::new(0),
-        ))
-        .expect("ordinary allocator exhaustion is a recorded rejection")
-    else {
-        panic!("same-minute transfer should resolve");
-    };
-
-    assert_eq!(resolution.disposition, Disposition::RejectedBeforeAttempt);
-    assert_eq!(engine.world(), &before_world);
-    assert_eq!(engine.events(), before_events);
-    assert_eq!(
-        engine
-            .world()
-            .total_quantity(&lwe_sim::model::ResourceId::new("wood")),
-        Some(12)
-    );
+    assert!(matches!(
+        decode_snapshot(&snapshot.to_string()),
+        Err(lwe_sim::persistence::SnapshotError::EngineRestore(cause)) if cause == "InvalidEventLog"
+    ));
 }
 
 #[test]
-fn travel_cannot_partially_commit_when_two_event_ids_would_overflow() {
+fn snapshot_rejects_forged_near_exhausted_event_allocator() {
     let engine = Engine::new(load_old_crossing_v0().expect("fixture loads"))
         .expect("fixture engine initializes");
     let mut snapshot = snapshot_value(&engine);
     snapshot["next_event_sequence"] = json!(u64::MAX - 1);
-    let mut engine = decode_snapshot(&snapshot.to_string()).expect("event allocator restores");
-    let before_world = engine.world().clone();
-
-    let SubmitOutcome::Resolved(resolution) = engine
-        .submit(ProposedInteraction::begin_travel(
-            RequestId::new("R_EVENT_ALLOCATOR_EXHAUSTED"),
-            ActorId::new("N1"),
-            RouteId::new("ROUTE_AF"),
-            SimMinute::new(0),
-        ))
-        .expect("event allocator exhaustion is a recorded rejection")
-    else {
-        panic!("same-minute travel should resolve");
-    };
-
-    assert_eq!(resolution.disposition, Disposition::RejectedBeforeAttempt);
-    assert_eq!(engine.world(), &before_world);
-    assert!(engine.events().is_empty());
-    let after = snapshot_value(&engine);
-    assert_eq!(after["next_event_sequence"], json!(u64::MAX - 1));
-    assert!(after["scheduled_queue"].as_array().unwrap().is_empty());
+    assert!(matches!(
+        decode_snapshot(&snapshot.to_string()),
+        Err(lwe_sim::persistence::SnapshotError::EngineRestore(cause)) if cause == "InvalidEventLog"
+    ));
 }

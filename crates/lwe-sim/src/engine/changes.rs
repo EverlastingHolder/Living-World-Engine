@@ -15,6 +15,13 @@ pub(super) struct TransitArrivalTask {
 /// Closed internal change set: only the currently modeled M1 rules can construct these values.
 #[derive(Clone)]
 pub(super) enum ValidatedChange {
+    StockAction(ProposedInteraction),
+    TravelBlocked {
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+    },
     BeginTravel {
         request_id: RequestId,
         actor_id: ActorId,
@@ -46,6 +53,15 @@ pub(super) enum ValidatedChange {
 }
 
 pub(super) enum PreparedChange {
+    Stock(Box<super::stock::PreparedStock>),
+    TravelBlocked {
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+        event_id: EventId,
+        next_event_sequence: u64,
+    },
     BeginTravel {
         request_id: RequestId,
         actor_id: ActorId,
@@ -65,7 +81,6 @@ pub(super) enum PreparedChange {
         quantity: u64,
         target_actor_id: ActorId,
         transferred_lot_id: Option<StockLotId>,
-        next_lot_allocator: u64,
         event_id: EventId,
         next_event_sequence: u64,
         legal_owner_id: crate::model::EntityId,
@@ -100,6 +115,50 @@ impl Engine {
 
     fn prepare_change(&self, change: ValidatedChange) -> Result<PreparedChange, &'static str> {
         match change {
+            ValidatedChange::StockAction(proposal) => self
+                .prepare_stock(proposal)
+                .map(|stock| PreparedChange::Stock(Box::new(stock))),
+            ValidatedChange::TravelBlocked {
+                request_id,
+                actor_id,
+                route_id,
+                obstacle_id,
+            } => {
+                let Some(actor) = self.world.actor(&actor_id) else {
+                    return Err("actor_not_found");
+                };
+                let Position::AtLocation(location) = &actor.position else {
+                    return Err("actor_not_at_a_location");
+                };
+                let Some(route) = self.world.route(&route_id) else {
+                    return Err("route_not_found");
+                };
+                if &route.from != location && !(route.bidirectional && &route.to == location) {
+                    return Err("route_does_not_start_here");
+                }
+                let Some(requirement) = &route.requirement else {
+                    return Err("route_not_blocked");
+                };
+                let Some((condition, _)) = self.world.structure_condition(&obstacle_id) else {
+                    return Err("route_not_blocked");
+                };
+                if requirement.object_id != obstacle_id
+                    || condition >= requirement.minimum_condition
+                {
+                    return Err("route_not_blocked");
+                }
+                let Some(next_event_sequence) = self.next_event_sequence.checked_add(1) else {
+                    return Err("event_id_sequence_exhausted");
+                };
+                Ok(PreparedChange::TravelBlocked {
+                    request_id,
+                    actor_id,
+                    route_id,
+                    obstacle_id,
+                    event_id: EventId::new(self.next_event_sequence),
+                    next_event_sequence,
+                })
+            }
             ValidatedChange::BeginTravel {
                 request_id,
                 actor_id,
@@ -220,7 +279,6 @@ impl Engine {
                     quantity,
                     target_actor_id,
                     transferred_lot_id: expected_id,
-                    next_lot_allocator: expected_allocator.unwrap_or(self.next_generated_lot_id),
                     event_id: EventId::new(self.next_event_sequence),
                     next_event_sequence: sequence_after_reservation,
                     legal_owner_id: owner,
@@ -273,6 +331,29 @@ impl Engine {
         journal: &mut AdvanceJournal,
     ) -> Result<EventId, EngineError> {
         let event = match change {
+            PreparedChange::Stock(prepared) => self.apply_stock(*prepared, journal)?,
+            PreparedChange::TravelBlocked {
+                request_id,
+                actor_id,
+                route_id,
+                obstacle_id,
+                event_id,
+                next_event_sequence,
+            } => {
+                self.next_event_sequence = next_event_sequence;
+                WorldEvent {
+                    id: event_id,
+                    at_minute: self.now,
+                    origin: CausalOrigin::ActorAction,
+                    actor_id: Some(actor_id),
+                    request_id: Some(request_id),
+                    parent_event_ids: Vec::new(),
+                    kind: WorldEventKind::TravelBlocked {
+                        route_id,
+                        obstacle_id,
+                    },
+                }
+            }
             PreparedChange::BeginTravel {
                 request_id,
                 actor_id,
@@ -339,62 +420,14 @@ impl Engine {
                 quantity,
                 target_actor_id,
                 transferred_lot_id,
-                next_lot_allocator,
                 event_id,
                 next_event_sequence,
                 legal_owner_id,
             } => {
-                let Some(source_lot) = self.world.stock_lot(&stock_lot_id).cloned() else {
-                    return Err(EngineError::TransactionInvariantViolation);
-                };
-                if transferred_lot_id.is_some() {
-                    let remaining = source_lot
-                        .quantity
-                        .checked_sub(quantity)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    let updated_source = StockLot {
-                        quantity: remaining,
-                        ..source_lot.clone()
-                    };
-                    let previous = self
-                        .world
-                        .replace_stock_lot_for_engine(updated_source)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: stock_lot_id.clone(),
-                        previous: Some(previous),
-                    });
-                    let new_lot_id = transferred_lot_id
-                        .as_ref()
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    self.world
-                        .insert_stock_lot_for_engine(StockLot {
-                            id: new_lot_id.clone(),
-                            resource: source_lot.resource,
-                            quantity,
-                            holder_id: target_actor_id.entity_id(),
-                            legal_owner_id: legal_owner_id.clone(),
-                        })
-                        .map_err(|_| EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: new_lot_id.clone(),
-                        previous: None,
-                    });
-                    self.next_generated_lot_id = next_lot_allocator;
-                } else {
-                    let updated_source = StockLot {
-                        holder_id: target_actor_id.entity_id(),
-                        ..source_lot
-                    };
-                    let previous = self
-                        .world
-                        .replace_stock_lot_for_engine(updated_source)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: stock_lot_id.clone(),
-                        previous: Some(previous),
-                    });
-                }
+                let transfer = self
+                    .prepare_transfer(&stock_lot_id, quantity, &actor_id, &target_actor_id, None)
+                    .map_err(|_| EngineError::TransactionInvariantViolation)?;
+                self.apply_transfer(transfer, journal)?;
                 self.next_event_sequence = next_event_sequence;
                 WorldEvent {
                     id: event_id,
@@ -452,7 +485,7 @@ impl Engine {
         Ok(id)
     }
 
-    fn append_event(&mut self, event: WorldEvent, journal: &mut AdvanceJournal) {
+    pub(super) fn append_event(&mut self, event: WorldEvent, journal: &mut AdvanceJournal) {
         let index = self.events.len();
         journal.appended_event_ids.push(event.id);
         self.event_index.insert(event.id, index);
@@ -460,15 +493,7 @@ impl Engine {
     }
 
     pub(super) fn next_lot_id_candidate(&self) -> Option<(StockLotId, u64)> {
-        let mut candidate = self.next_generated_lot_id;
-        loop {
-            let next = candidate.checked_add(1)?;
-            let id = StockLotId::new(format!("LOT_M1_{candidate:016X}"));
-            if !self.world.entities().contains(&id.entity_id()) {
-                return Some((id, next));
-            }
-            candidate = next;
-        }
+        self.lot_id_candidate_from(self.next_generated_lot_id)
     }
 
     pub(super) fn process_arrival(

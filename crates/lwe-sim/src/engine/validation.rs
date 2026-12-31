@@ -19,6 +19,14 @@ pub(super) fn validate_bootstrap(bootstrap: &WorldBootstrap) -> Result<(), Engin
         .world
         .validate()
         .map_err(EngineError::InvalidWorld)?;
+    if bootstrap
+        .world
+        .actors()
+        .values()
+        .any(|actor| matches!(actor.position, Position::InTransit { .. }))
+    {
+        return Err(EngineError::UnsupportedBootstrapTransit);
+    }
     bootstrap
         .world
         .validate_m1_stock_participants()
@@ -255,15 +263,32 @@ pub(super) fn validate_events(
             let Some(record) = ledger.get(request_id) else {
                 return Err(EngineError::InvalidEventLog);
             };
+            let valid_status = match &record.status {
+                RequestStatus::Scheduled(_) => {
+                    matches!(
+                        event.kind,
+                        WorldEventKind::RepairStarted { .. }
+                            | WorldEventKind::MessageStarted { .. }
+                    )
+                }
+                RequestStatus::Resolved(r) => {
+                    r.disposition == Disposition::Succeeded
+                        || (r.disposition == Disposition::Interrupted
+                            && matches!(
+                                event.kind,
+                                WorldEventKind::RepairStarted { .. }
+                                    | WorldEventKind::MessageStarted { .. }
+                            ))
+                        || (r.disposition == Disposition::AttemptFailed
+                            && matches!(event.kind, WorldEventKind::TravelBlocked { .. }))
+                }
+                RequestStatus::Pending => false,
+            };
             if event
                 .actor_id
                 .as_ref()
                 .is_some_and(|actor_id| &record.proposal.actor_id != actor_id)
-                || !matches!(
-                    &record.status,
-                    RequestStatus::Resolved(resolution)
-                        if resolution.disposition == Disposition::Succeeded
-                )
+                || !valid_status
             {
                 return Err(EngineError::InvalidEventLog);
             }
@@ -312,8 +337,9 @@ pub(super) fn validate_events(
         }
     }
     for (request_id, record) in ledger {
-        let RequestStatus::Resolved(resolution) = &record.status else {
-            continue;
+        let resolution = match &record.status {
+            RequestStatus::Resolved(r) | RequestStatus::Scheduled(r) => r,
+            RequestStatus::Pending => continue,
         };
         let expected_ids = event_ids_by_request
             .get(request_id)
@@ -356,13 +382,13 @@ fn validate_current_event_producer(
                         destination,
                         arrival_minute,
                     },
-                    "begin_travel",
+                    "begin_travel" | "attempt_travel",
                 ) => {
                     if record
                         .proposal
                         .method_hint
                         .as_deref()
-                        .is_some_and(|method| method != "begin_travel")
+                        .is_some_and(|method| method != effect.kind)
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
@@ -381,15 +407,36 @@ fn validate_current_event_producer(
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
-                    if let Some(requirement) = &route.requirement {
-                        let Some((condition, _)) =
-                            world.structure_condition(&requirement.object_id)
-                        else {
-                            return Err(EngineError::InvalidEventLog);
-                        };
-                        if condition < requirement.minimum_condition {
-                            return Err(EngineError::InvalidEventLog);
-                        }
+                }
+                (
+                    WorldEventKind::TravelBlocked {
+                        route_id,
+                        obstacle_id,
+                    },
+                    "attempt_travel",
+                ) => {
+                    let Ok(payload) =
+                        serde_json::from_value::<TravelPayload>(effect.payload.clone())
+                    else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    let Some(route) = world.route(route_id) else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    let Some(requirement) = &route.requirement else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || payload.route_id != *route_id
+                        || requirement.object_id != *obstacle_id
+                        || !event.parent_event_ids.is_empty()
+                        || !matches!(&record.status, RequestStatus::Resolved(result) if result.disposition == Disposition::AttemptFailed)
+                    {
+                        return Err(EngineError::InvalidEventLog);
                     }
                 }
                 (
@@ -423,30 +470,118 @@ fn validate_current_event_producer(
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
-                    let Some(source_lot) = world.stock_lot(stock_lot_id) else {
+                    if transferred_lot_id.as_ref() == Some(stock_lot_id) {
                         return Err(EngineError::InvalidEventLog);
-                    };
-                    if let Some(transferred_lot_id) = transferred_lot_id {
-                        let Some(transferred_lot) = world.stock_lot(transferred_lot_id) else {
-                            return Err(EngineError::InvalidEventLog);
-                        };
-                        if transferred_lot_id == stock_lot_id
-                            || source_lot.legal_owner_id != actor_id.entity_id()
-                            || transferred_lot.holder_id != target_actor_id.entity_id()
-                            || transferred_lot.legal_owner_id != actor_id.entity_id()
-                            || transferred_lot.quantity != *quantity
-                            || transferred_lot.resource != source_lot.resource
-                        {
-                            return Err(EngineError::InvalidEventLog);
-                        }
-                    } else if source_lot.holder_id != target_actor_id.entity_id()
-                        || source_lot.legal_owner_id != actor_id.entity_id()
-                        || source_lot.quantity != *quantity
+                    }
+                }
+                (WorldEventKind::StructureObserved { .. }, "observe_structure")
+                | (WorldEventKind::MessageStarted { .. }, "tell_condition") => {
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
+                (WorldEventKind::RepairStarted { .. }, "start_repair")
+                | (WorldEventKind::ConsumptionGranted { .. }, "grant_consumption")
+                | (WorldEventKind::ConsumptionRevoked { .. }, "revoke_consumption") => {
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
+                (WorldEventKind::SaleOffered { terms }, "offer_sale") => {
+                    let parsed =
+                        serde_json::from_value::<crate::model::SaleTerms>(effect.payload.clone())
+                            .map_err(|_| EngineError::InvalidEventLog)?;
+                    if &parsed != terms
+                        || record
+                            .proposal
+                            .method_hint
+                            .as_deref()
+                            .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
+                (WorldEventKind::SaleAccepted { offer_id, .. }, "accept_offer") => {
+                    let parsed =
+                        serde_json::from_value::<serde_json::Value>(effect.payload.clone())
+                            .map_err(|_| EngineError::InvalidEventLog)?;
+                    if parsed.get("offer_id").and_then(|v| v.as_str()) != Some(offer_id.as_str())
+                        || record
+                            .proposal
+                            .method_hint
+                            .as_deref()
+                            .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
+                (WorldEventKind::GiftOffered { .. }, "offer_gift")
+                | (WorldEventKind::GiftAccepted { .. }, "accept_offer")
+                | (WorldEventKind::OfferCanceled { .. }, "cancel_offer")
+                | (WorldEventKind::PossessionTaken { .. }, "take_possession") => {
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
                 }
                 _ => return Err(EngineError::InvalidEventLog),
+            }
+        }
+        CausalOrigin::PhysicalProcess
+            if matches!(
+                event.kind,
+                WorldEventKind::MessageDelivered { .. } | WorldEventKind::MessageInterrupted { .. }
+            ) =>
+        {
+            let [parent] = event.parent_event_ids.as_slice() else {
+                return Err(EngineError::InvalidEventLog);
+            };
+            if event.actor_id.is_some()
+                || event.request_id.is_some()
+                || !event_by_id
+                    .get(parent)
+                    .is_some_and(|e| matches!(e.kind, WorldEventKind::MessageStarted { .. }))
+            {
+                return Err(EngineError::InvalidEventLog);
+            }
+        }
+        CausalOrigin::PhysicalProcess
+            if matches!(
+                event.kind,
+                WorldEventKind::RepairCheckpoint { .. }
+                    | WorldEventKind::RepairStageCompleted { .. }
+                    | WorldEventKind::RepairInterrupted { .. }
+            ) =>
+        {
+            let [parent_id] = event.parent_event_ids.as_slice() else {
+                return Err(EngineError::InvalidEventLog);
+            };
+            if event.actor_id.is_some()
+                || event.request_id.is_some()
+                || !event_by_id
+                    .get(parent_id)
+                    .is_some_and(|e| matches!(e.kind, WorldEventKind::RepairStarted { .. }))
+            {
+                return Err(EngineError::InvalidEventLog);
             }
         }
         CausalOrigin::PhysicalProcess => {
