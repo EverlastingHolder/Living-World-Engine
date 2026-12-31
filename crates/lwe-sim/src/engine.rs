@@ -3,6 +3,7 @@
 mod changes;
 mod rules;
 mod state;
+mod stock;
 #[cfg(test)]
 mod tests;
 mod transaction;

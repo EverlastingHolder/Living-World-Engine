@@ -120,6 +120,29 @@ impl Engine {
             state.now,
         )?;
         validate_event_allocator(state.next_event_sequence, &state.events, &scheduled)?;
+        // Reconstruct historical facts through the same authoritative rules used at runtime.
+        // Opaque M1 private extensions have no input representation and remain independent.
+        let mut replay = Engine::from_bootstrap(state.bootstrap.clone())?;
+        for record in &state.input_trace {
+            replay
+                .apply_input_record(record.clone())
+                .map_err(|_| EngineError::InvalidInputTrace)?;
+        }
+        if replay.now != state.now
+            || replay.world != state.world
+            || replay.scheduled.next_sequence() != scheduled.next_sequence()
+            || !replay.scheduled.iter().eq(scheduled.iter())
+            || replay.request_ledger != state.request_ledger
+            || replay.events != state.events
+            || replay.diagnostics != state.diagnostics
+            || replay.input_trace != state.input_trace
+            || replay.next_event_sequence != state.next_event_sequence
+            || replay.next_generated_lot_id != state.next_generated_lot_id
+            || format!("{:016X}", replay.rng.state()) != state.rng_state_hex
+            || replay.rng.draw_count() != state.rng_draw_count
+        {
+            return Err(EngineError::InvalidEventLog);
+        }
         let rng_state = u64::from_str_radix(&state.rng_state_hex, 16)
             .map_err(|_| EngineError::InvalidRngState)?;
         let event_index = state

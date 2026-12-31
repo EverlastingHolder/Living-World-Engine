@@ -585,3 +585,96 @@ fn restore_rejects_an_event_payload_incompatible_with_its_request_effect() {
         Err(EngineError::InvalidEventLog)
     ));
 }
+
+#[test]
+fn exhausted_partial_lot_allocator_rejects_without_world_or_event_mutation() {
+    let mut engine = Engine::new(load_old_crossing_v0().unwrap()).unwrap();
+    engine.next_generated_lot_id = u64::MAX;
+    let before_world = engine.world().clone();
+    let before_events = engine.events().to_vec();
+    let SubmitOutcome::Resolved(resolution) = engine
+        .submit(ProposedInteraction::transfer_possession(
+            RequestId::new("R_LOT_ALLOCATOR_EXHAUSTED"),
+            ActorId::new("N1"),
+            StockLotId::new("LOT_N1_WOOD"),
+            1,
+            ActorId::new("N2"),
+            SimMinute::new(0),
+        ))
+        .unwrap()
+    else {
+        panic!("same-minute transfer should resolve");
+    };
+    assert_eq!(resolution.disposition, Disposition::RejectedBeforeAttempt);
+    assert_eq!(engine.world(), &before_world);
+    assert_eq!(engine.events(), before_events);
+    assert_eq!(
+        engine
+            .world()
+            .total_quantity(&crate::model::ResourceId::new("wood")),
+        Some(12)
+    );
+    assert_eq!(engine.next_generated_lot_id, u64::MAX);
+    assert!(matches!(
+        engine.request_ledger[&resolution.request_id].status,
+        RequestStatus::Resolved(_)
+    ));
+}
+
+#[test]
+fn travel_cannot_partially_commit_when_two_event_ids_would_overflow() {
+    let mut engine = Engine::new(load_old_crossing_v0().unwrap()).unwrap();
+    engine.next_event_sequence = u64::MAX - 1;
+    let before_world = engine.world().clone();
+    let SubmitOutcome::Resolved(resolution) = engine
+        .submit(ProposedInteraction::begin_travel(
+            RequestId::new("R_EVENT_ALLOCATOR_EXHAUSTED"),
+            ActorId::new("N1"),
+            RouteId::new("ROUTE_AF"),
+            SimMinute::new(0),
+        ))
+        .unwrap()
+    else {
+        panic!("same-minute travel should resolve");
+    };
+    assert_eq!(resolution.disposition, Disposition::RejectedBeforeAttempt);
+    assert_eq!(engine.world(), &before_world);
+    assert!(engine.events().is_empty());
+    assert_eq!(engine.next_event_sequence, u64::MAX - 1);
+    assert!(engine.scheduled.iter().next().is_none());
+    assert!(matches!(
+        engine.request_ledger[&resolution.request_id].status,
+        RequestStatus::Resolved(_)
+    ));
+}
+
+#[test]
+fn pending_arrival_uses_explicit_start_event_id_when_reserved_id_has_a_gap() {
+    let mut engine = Engine::new(load_old_crossing_v0().unwrap()).unwrap();
+    engine
+        .submit(ProposedInteraction::begin_travel(
+            RequestId::new("GAP"),
+            ActorId::new("N1"),
+            RouteId::new("ROUTE_AF"),
+            SimMinute::new(0),
+        ))
+        .unwrap();
+    let mut scheduled = engine.scheduled.to_state();
+    let EngineTask::TransitArrival {
+        arrival_event_id, ..
+    } = &mut scheduled.tasks[0].payload
+    else {
+        panic!("expected arrival");
+    };
+    *arrival_event_id = EventId::new(5);
+    engine.scheduled = Scheduler::from_state(engine.now, scheduled).unwrap();
+    engine.next_event_sequence = 6;
+    engine.advance_to(SimMinute::new(300)).unwrap();
+    let arrival = engine
+        .events()
+        .iter()
+        .find(|event| matches!(event.kind, WorldEventKind::TravelArrived { .. }))
+        .unwrap();
+    assert_eq!(arrival.id, EventId::new(5));
+    assert_eq!(arrival.parent_event_ids, vec![EventId::new(0)]);
+}

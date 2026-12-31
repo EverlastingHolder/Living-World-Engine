@@ -468,25 +468,20 @@ fn validate_current_event_producer(
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
-                    let Some(source_lot) = world.stock_lot(stock_lot_id) else {
+                    if transferred_lot_id.as_ref() == Some(stock_lot_id) {
                         return Err(EngineError::InvalidEventLog);
-                    };
-                    if let Some(transferred_lot_id) = transferred_lot_id {
-                        let Some(transferred_lot) = world.stock_lot(transferred_lot_id) else {
-                            return Err(EngineError::InvalidEventLog);
-                        };
-                        if transferred_lot_id == stock_lot_id
-                            || source_lot.legal_owner_id != actor_id.entity_id()
-                            || transferred_lot.holder_id != target_actor_id.entity_id()
-                            || transferred_lot.legal_owner_id != actor_id.entity_id()
-                            || transferred_lot.quantity != *quantity
-                            || transferred_lot.resource != source_lot.resource
-                        {
-                            return Err(EngineError::InvalidEventLog);
-                        }
-                    } else if source_lot.holder_id != target_actor_id.entity_id()
-                        || source_lot.legal_owner_id != actor_id.entity_id()
-                        || source_lot.quantity != *quantity
+                    }
+                }
+                (WorldEventKind::GiftOffered { .. }, "offer_gift")
+                | (WorldEventKind::GiftAccepted { .. }, "accept_offer")
+                | (WorldEventKind::OfferCanceled { .. }, "cancel_offer")
+                | (WorldEventKind::PossessionTaken { .. }, "take_possession") => {
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
                     {
                         return Err(EngineError::InvalidEventLog);
                     }

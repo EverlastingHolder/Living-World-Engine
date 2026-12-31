@@ -136,6 +136,88 @@ impl ProposedInteraction {
         proposal
     }
 
+    pub fn offer_gift(
+        request_id: RequestId,
+        actor_id: ActorId,
+        recipient_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "offer_gift",
+            serde_json::json!({"recipient_id":recipient_id,"lot_id":lot_id,"quantity":quantity}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn accept_offer(
+        request_id: RequestId,
+        actor_id: ActorId,
+        offer_id: RequestId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "accept_offer",
+            serde_json::json!({"offer_id":offer_id}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn cancel_offer(
+        request_id: RequestId,
+        actor_id: ActorId,
+        offer_id: RequestId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "cancel_offer",
+            serde_json::json!({"offer_id":offer_id}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn take_possession(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "take_possession",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id,"quantity":quantity}),
+            submitted_at_minute,
+        )
+    }
+
+    fn stock_proposal(
+        request_id: RequestId,
+        actor_id: ActorId,
+        kind: &str,
+        payload: Value,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::new(
+            request_id,
+            actor_id,
+            vec![DesiredEffect::new(kind, payload)],
+            vec![],
+            Some(kind.to_owned()),
+            None,
+            submitted_at_minute,
+        )
+    }
+
     pub fn transfer_possession(
         request_id: RequestId,
         actor_id: ActorId,

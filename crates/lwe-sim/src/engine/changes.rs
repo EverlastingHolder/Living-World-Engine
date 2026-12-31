@@ -15,6 +15,7 @@ pub(super) struct TransitArrivalTask {
 /// Closed internal change set: only the currently modeled M1 rules can construct these values.
 #[derive(Clone)]
 pub(super) enum ValidatedChange {
+    StockAction(ProposedInteraction),
     TravelBlocked {
         request_id: RequestId,
         actor_id: ActorId,
@@ -52,6 +53,7 @@ pub(super) enum ValidatedChange {
 }
 
 pub(super) enum PreparedChange {
+    Stock(Box<super::stock::PreparedStock>),
     TravelBlocked {
         request_id: RequestId,
         actor_id: ActorId,
@@ -79,7 +81,6 @@ pub(super) enum PreparedChange {
         quantity: u64,
         target_actor_id: ActorId,
         transferred_lot_id: Option<StockLotId>,
-        next_lot_allocator: u64,
         event_id: EventId,
         next_event_sequence: u64,
         legal_owner_id: crate::model::EntityId,
@@ -114,6 +115,9 @@ impl Engine {
 
     fn prepare_change(&self, change: ValidatedChange) -> Result<PreparedChange, &'static str> {
         match change {
+            ValidatedChange::StockAction(proposal) => self
+                .prepare_stock(proposal)
+                .map(|stock| PreparedChange::Stock(Box::new(stock))),
             ValidatedChange::TravelBlocked {
                 request_id,
                 actor_id,
@@ -275,7 +279,6 @@ impl Engine {
                     quantity,
                     target_actor_id,
                     transferred_lot_id: expected_id,
-                    next_lot_allocator: expected_allocator.unwrap_or(self.next_generated_lot_id),
                     event_id: EventId::new(self.next_event_sequence),
                     next_event_sequence: sequence_after_reservation,
                     legal_owner_id: owner,
@@ -328,6 +331,7 @@ impl Engine {
         journal: &mut AdvanceJournal,
     ) -> Result<EventId, EngineError> {
         let event = match change {
+            PreparedChange::Stock(prepared) => self.apply_stock(*prepared, journal)?,
             PreparedChange::TravelBlocked {
                 request_id,
                 actor_id,
@@ -416,62 +420,14 @@ impl Engine {
                 quantity,
                 target_actor_id,
                 transferred_lot_id,
-                next_lot_allocator,
                 event_id,
                 next_event_sequence,
                 legal_owner_id,
             } => {
-                let Some(source_lot) = self.world.stock_lot(&stock_lot_id).cloned() else {
-                    return Err(EngineError::TransactionInvariantViolation);
-                };
-                if transferred_lot_id.is_some() {
-                    let remaining = source_lot
-                        .quantity
-                        .checked_sub(quantity)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    let updated_source = StockLot {
-                        quantity: remaining,
-                        ..source_lot.clone()
-                    };
-                    let previous = self
-                        .world
-                        .replace_stock_lot_for_engine(updated_source)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: stock_lot_id.clone(),
-                        previous: Some(previous),
-                    });
-                    let new_lot_id = transferred_lot_id
-                        .as_ref()
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    self.world
-                        .insert_stock_lot_for_engine(StockLot {
-                            id: new_lot_id.clone(),
-                            resource: source_lot.resource,
-                            quantity,
-                            holder_id: target_actor_id.entity_id(),
-                            legal_owner_id: legal_owner_id.clone(),
-                        })
-                        .map_err(|_| EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: new_lot_id.clone(),
-                        previous: None,
-                    });
-                    self.next_generated_lot_id = next_lot_allocator;
-                } else {
-                    let updated_source = StockLot {
-                        holder_id: target_actor_id.entity_id(),
-                        ..source_lot
-                    };
-                    let previous = self
-                        .world
-                        .replace_stock_lot_for_engine(updated_source)
-                        .ok_or(EngineError::TransactionInvariantViolation)?;
-                    journal.undo.push(EngineUndo::StockLot {
-                        lot_id: stock_lot_id.clone(),
-                        previous: Some(previous),
-                    });
-                }
+                let transfer = self
+                    .prepare_transfer(&stock_lot_id, quantity, &actor_id, &target_actor_id, None)
+                    .map_err(|_| EngineError::TransactionInvariantViolation)?;
+                self.apply_transfer(transfer, journal)?;
                 self.next_event_sequence = next_event_sequence;
                 WorldEvent {
                     id: event_id,

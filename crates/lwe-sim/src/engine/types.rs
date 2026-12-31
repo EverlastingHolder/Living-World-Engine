@@ -53,6 +53,27 @@ pub enum WorldEventKind {
         origin: crate::model::LocationId,
         destination: crate::model::LocationId,
     },
+    GiftOffered {
+        recipient_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+    },
+    OfferCanceled {
+        offer_id: RequestId,
+    },
+    GiftAccepted {
+        offer_id: RequestId,
+        lot_id: StockLotId,
+        transferred_lot_id: Option<StockLotId>,
+        quantity: u64,
+        recipient_id: ActorId,
+    },
+    PossessionTaken {
+        lot_id: StockLotId,
+        transferred_lot_id: Option<StockLotId>,
+        quantity: u64,
+        holder_id: ActorId,
+    },
     StockPossessionTransferred {
         stock_lot_id: StockLotId,
         transferred_lot_id: Option<StockLotId>,
