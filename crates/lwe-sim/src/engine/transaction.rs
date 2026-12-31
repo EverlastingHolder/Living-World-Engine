@@ -2,6 +2,10 @@ use super::*;
 use crate::runtime::SchedulerUndoLog;
 
 pub(super) enum EngineUndo {
+    Knowledge {
+        actor_id: ActorId,
+        previous_len: Option<usize>,
+    },
     StructureCondition {
         id: crate::model::StructureId,
         previous: u16,
@@ -21,7 +25,6 @@ pub(super) enum EngineUndo {
 }
 
 pub(super) struct AdvanceJournal {
-    knowledge: BTreeMap<ActorId, Vec<KnowledgeRecord>>,
     messages: BTreeMap<RequestId, Message>,
     repairs: BTreeMap<crate::model::StructureId, RepairWork>,
     grants: BTreeMap<StockLotId, ConsumptionGrant>,
@@ -40,7 +43,6 @@ pub(super) struct AdvanceJournal {
 impl AdvanceJournal {
     pub(super) fn new(engine: &Engine) -> Self {
         Self {
-            knowledge: engine.knowledge.clone(),
             messages: engine.messages.clone(),
             repairs: engine.repairs.clone(),
             grants: engine.consumption_grants.clone(),
@@ -60,6 +62,19 @@ impl AdvanceJournal {
     pub(super) fn rollback(self, engine: &mut Engine) {
         for undo in self.undo.into_iter().rev() {
             match undo {
+                EngineUndo::Knowledge {
+                    actor_id,
+                    previous_len,
+                } => match previous_len {
+                    Some(len) => {
+                        if let Some(records) = engine.knowledge.get_mut(&actor_id) {
+                            records.truncate(len);
+                        }
+                    }
+                    None => {
+                        engine.knowledge.remove(&actor_id);
+                    }
+                },
                 EngineUndo::StructureCondition { id, previous } => {
                     let _ = engine
                         .world
@@ -83,7 +98,6 @@ impl AdvanceJournal {
                 }
             }
         }
-        engine.knowledge = self.knowledge;
         engine.messages = self.messages;
         engine.repairs = self.repairs;
         engine.consumption_grants = self.grants;

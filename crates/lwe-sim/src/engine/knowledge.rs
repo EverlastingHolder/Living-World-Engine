@@ -78,6 +78,10 @@ impl Engine {
                 vec![],
                 journal,
             )?;
+            journal.undo.push(EngineUndo::Knowledge {
+                previous_len: self.knowledge.get(&actor).map(Vec::len),
+                actor_id: actor.clone(),
+            });
             self.knowledge
                 .entry(actor)
                 .or_default()
@@ -207,6 +211,10 @@ impl Engine {
             vec![m.start_event],
             journal,
         )?;
+        journal.undo.push(EngineUndo::Knowledge {
+            previous_len: self.knowledge.get(&m.recipient).map(Vec::len),
+            actor_id: m.recipient.clone(),
+        });
         self.knowledge
             .entry(m.recipient)
             .or_default()

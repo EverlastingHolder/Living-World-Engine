@@ -678,3 +678,44 @@ fn pending_arrival_uses_explicit_start_event_id_when_reserved_id_has_a_gap() {
     assert_eq!(arrival.id, EventId::new(5));
     assert_eq!(arrival.parent_event_ids, vec![EventId::new(0)]);
 }
+
+#[test]
+fn failed_advance_restores_knowledge_and_all_other_state() {
+    let mut engine = Engine::new(load_old_crossing_v0().unwrap()).unwrap();
+    let observe = |id: &str, actor: &str, minute| {
+        ProposedInteraction::observe_structure(
+            RequestId::new(id),
+            ActorId::new(actor),
+            crate::model::StructureId::new("BRIDGE"),
+            SimMinute::new(minute),
+        )
+    };
+    engine.submit(observe("EXISTING", "N1", 0)).unwrap();
+    for (id, actor, minute) in [
+        ("N1_A", "N1", 1),
+        ("N2_A", "N2", 2),
+        ("N1_B", "N1", 3),
+        ("N2_B", "N2", 4),
+        ("FAIL", "N1", 5),
+    ] {
+        assert!(matches!(
+            engine.submit(observe(id, actor, minute)).unwrap(),
+            SubmitOutcome::Pending { .. }
+        ));
+    }
+    assert_eq!(engine.knowledge_of(&ActorId::new("N1")).len(), 1);
+    assert!(!engine.knowledge.contains_key(&ActorId::new("N2")));
+    // Four observations can commit before the fifth exhausts the event allocator.
+    engine.next_event_sequence = u64::MAX - 4;
+    let before = crate::persistence::encode_snapshot(&engine).unwrap();
+    assert_eq!(
+        engine.advance_to(SimMinute::new(5)),
+        Err(EngineError::TransactionInvariantViolation)
+    );
+    assert!(
+        crate::persistence::encode_snapshot(&engine).unwrap() == before,
+        "rollback must restore the complete snapshot"
+    );
+    assert_eq!(engine.knowledge_of(&ActorId::new("N1")).len(), 1);
+    assert!(!engine.knowledge.contains_key(&ActorId::new("N2")));
+}
