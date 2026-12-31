@@ -8,6 +8,7 @@ pub enum KnowledgeSource {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct KnowledgeRecord {
     pub structure_id: StructureId,
     pub condition: u16,
@@ -17,6 +18,7 @@ pub struct KnowledgeRecord {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Message {
     sender: ActorId,
     recipient: ActorId,

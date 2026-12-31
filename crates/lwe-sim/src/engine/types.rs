@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum InputTraceRecord {
     Submit(ProposedInteraction),
     AdvanceTo(SimMinute),
@@ -36,6 +37,7 @@ pub enum CausalOrigin {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum WorldEventKind {
     TravelStarted {
         route_id: RouteId,
@@ -166,6 +168,7 @@ pub struct OperationResolution {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", content = "result", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum SubmitOutcome {
     Pending { request_id: RequestId },
     Scheduled { request_id: RequestId },
@@ -184,6 +187,7 @@ pub struct DiagnosticRecord {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub(crate) enum EngineTask {
     Input(ProposedInteraction),
     MessageDelivery {

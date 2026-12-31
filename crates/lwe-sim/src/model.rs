@@ -366,12 +366,14 @@ impl HistoricalMinute {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Location {
     pub id: LocationId,
     pub name: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RouteRequirement {
     pub object_id: StructureId,
     #[serde(rename = "min_condition")]
@@ -379,6 +381,7 @@ pub struct RouteRequirement {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Route {
     pub id: RouteId,
     pub from: LocationId,
@@ -390,6 +393,7 @@ pub struct Route {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Structure {
     pub id: StructureId,
     pub kind: String,
@@ -406,6 +410,7 @@ pub enum ActorKind {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum Position {
     AtLocation(LocationId),
     InTransit {
@@ -418,6 +423,7 @@ pub enum Position {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActorMetadata {
     pub role_hint: String,
     pub initial_interest_tags: Vec<String>,
@@ -425,6 +431,7 @@ pub struct ActorMetadata {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Actor {
     pub id: ActorId,
     pub name: String,
@@ -434,6 +441,7 @@ pub struct Actor {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct StockLot {
     pub id: StockLotId,
     pub resource: ResourceId,
@@ -458,6 +466,7 @@ pub struct RepairCalibration {
 
 /// Authoritative facts. Fields are private so callers cannot bypass validation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct WorldState {
     entities: BTreeSet<EntityId>,
     locations: BTreeMap<LocationId, Location>,

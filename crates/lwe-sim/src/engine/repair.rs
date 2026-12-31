@@ -9,6 +9,7 @@ pub enum RepairStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RepairWork {
     pub status: RepairStatus,
     pub generation: u64,
@@ -22,6 +23,7 @@ pub struct RepairWork {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ConsumptionGrant {
     owner: ActorId,
     holder: ActorId,

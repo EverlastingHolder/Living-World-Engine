@@ -58,6 +58,7 @@ impl Sequence {
 
 /// A scheduled payload with its stable time and insertion ordering key.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scheduled<T> {
     pub due: SimMinute,
     pub sequence: Sequence,
@@ -66,6 +67,7 @@ pub struct Scheduled<T> {
 
 /// Serializable scheduler state. `tasks` are kept in canonical `(due, sequence)` order.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SchedulerState<T> {
     pub next_sequence: Sequence,
     pub tasks: Vec<Scheduled<T>>,
@@ -385,6 +387,7 @@ impl SplitMix64 {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct SplitMix64Snapshot {
     rng_algorithm_id: String,
     rng_state_hex: String,
