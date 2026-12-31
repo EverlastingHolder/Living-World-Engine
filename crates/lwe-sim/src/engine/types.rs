@@ -141,6 +141,7 @@ pub enum EngineError {
     InvalidWorld(WorldValidationError),
     InvalidRngState,
     InvalidBootstrap,
+    UnsupportedBootstrapTransit,
     InvalidPrivateState,
     EmptyRequestId,
     InputSubmittedInPast,
@@ -164,6 +165,8 @@ impl std::fmt::Display for EngineError {
             Self::InvalidBootstrap => {
                 formatter.write_str("world bootstrap is invalid or incompatible")
             }
+            Self::UnsupportedBootstrapTransit => formatter
+                .write_str("bootstrap transit requires a scheduled arrival and causal history"),
             Self::InvalidPrivateState => {
                 formatter.write_str("agent-private state references an unknown actor")
             }

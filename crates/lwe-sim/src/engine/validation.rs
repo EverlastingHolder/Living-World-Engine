@@ -19,6 +19,14 @@ pub(super) fn validate_bootstrap(bootstrap: &WorldBootstrap) -> Result<(), Engin
         .world
         .validate()
         .map_err(EngineError::InvalidWorld)?;
+    if bootstrap
+        .world
+        .actors()
+        .values()
+        .any(|actor| matches!(actor.position, Position::InTransit { .. }))
+    {
+        return Err(EngineError::UnsupportedBootstrapTransit);
+    }
     bootstrap
         .world
         .validate_m1_stock_participants()
