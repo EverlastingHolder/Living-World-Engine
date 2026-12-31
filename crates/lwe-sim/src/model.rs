@@ -183,6 +183,21 @@ impl ProposedInteraction {
         )
     }
 
+    pub fn offer_sale(
+        request_id: RequestId,
+        actor_id: ActorId,
+        terms: SaleTerms,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "offer_sale",
+            serde_json::json!(terms),
+            at,
+        )
+    }
+
     pub fn offer_gift(
         request_id: RequestId,
         actor_id: ActorId,
@@ -290,6 +305,17 @@ impl ProposedInteraction {
             submitted_at_minute,
         }
     }
+}
+
+/// Terms proposed by a seller for an explicitly accepted exchange.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaleTerms {
+    pub recipient_id: ActorId,
+    pub lot_id: StockLotId,
+    pub quantity: u64,
+    pub payment_lot_id: StockLotId,
+    pub payment_quantity: u64,
 }
 
 /// A signed timestamp used only for observations and historical facts before T=0.

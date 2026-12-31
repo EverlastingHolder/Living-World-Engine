@@ -78,6 +78,14 @@ pub enum WorldEventKind {
         holder_id: ActorId,
         lot_id: StockLotId,
     },
+    SaleOffered {
+        terms: crate::model::SaleTerms,
+    },
+    SaleAccepted {
+        offer_id: RequestId,
+        goods_lot_id: Option<StockLotId>,
+        payment_lot_id: Option<StockLotId>,
+    },
     GiftOffered {
         recipient_id: ActorId,
         lot_id: StockLotId,

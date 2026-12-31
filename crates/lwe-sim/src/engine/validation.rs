@@ -479,6 +479,36 @@ fn validate_current_event_producer(
                         return Err(EngineError::InvalidEventLog);
                     }
                 }
+                (WorldEventKind::SaleOffered { terms }, "offer_sale") => {
+                    let parsed =
+                        serde_json::from_value::<crate::model::SaleTerms>(effect.payload.clone())
+                            .map_err(|_| EngineError::InvalidEventLog)?;
+                    if &parsed != terms
+                        || record
+                            .proposal
+                            .method_hint
+                            .as_deref()
+                            .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
+                (WorldEventKind::SaleAccepted { offer_id, .. }, "accept_offer") => {
+                    let parsed =
+                        serde_json::from_value::<serde_json::Value>(effect.payload.clone())
+                            .map_err(|_| EngineError::InvalidEventLog)?;
+                    if parsed.get("offer_id").and_then(|v| v.as_str()) != Some(offer_id.as_str())
+                        || record
+                            .proposal
+                            .method_hint
+                            .as_deref()
+                            .is_some_and(|method| method != effect.kind)
+                        || !event.parent_event_ids.is_empty()
+                    {
+                        return Err(EngineError::InvalidEventLog);
+                    }
+                }
                 (WorldEventKind::GiftOffered { .. }, "offer_gift")
                 | (WorldEventKind::GiftAccepted { .. }, "accept_offer")
                 | (WorldEventKind::OfferCanceled { .. }, "cancel_offer")

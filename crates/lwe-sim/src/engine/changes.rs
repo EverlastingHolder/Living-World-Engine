@@ -493,15 +493,7 @@ impl Engine {
     }
 
     pub(super) fn next_lot_id_candidate(&self) -> Option<(StockLotId, u64)> {
-        let mut candidate = self.next_generated_lot_id;
-        loop {
-            let next = candidate.checked_add(1)?;
-            let id = StockLotId::new(format!("LOT_M1_{candidate:016X}"));
-            if !self.world.entities().contains(&id.entity_id()) {
-                return Some((id, next));
-            }
-            candidate = next;
-        }
+        self.lot_id_candidate_from(self.next_generated_lot_id)
     }
 
     pub(super) fn process_arrival(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::ActorId;
+use crate::model::{ActorId, SaleTerms};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,8 @@ struct Take {
     quantity: u64,
 }
 
+type OpenOffer = (ActorId, Gift, Option<(StockLotId, u64)>);
+
 pub(super) struct PreparedTransfer {
     source: StockLot,
     moved: StockLot,
@@ -30,7 +32,7 @@ pub(super) struct PreparedTransfer {
 
 pub(super) struct PreparedStock {
     pub(super) event: WorldEvent,
-    transfer: Option<PreparedTransfer>,
+    transfers: Vec<PreparedTransfer>,
     next_sequence: u64,
 }
 
@@ -60,6 +62,25 @@ impl Engine {
         recipient: &ActorId,
         owner: Option<&ActorId>,
     ) -> Result<PreparedTransfer, &'static str> {
+        self.prepare_transfer_from(
+            lot_id,
+            quantity,
+            holder,
+            recipient,
+            owner,
+            self.next_generated_lot_id,
+        )
+    }
+
+    fn prepare_transfer_from(
+        &self,
+        lot_id: &StockLotId,
+        quantity: u64,
+        holder: &ActorId,
+        recipient: &ActorId,
+        owner: Option<&ActorId>,
+        cursor: u64,
+    ) -> Result<PreparedTransfer, &'static str> {
         self.colocated(holder, recipient)?;
         let Some(source) = self.world.stock_lot(lot_id).cloned() else {
             return Err("stock_lot_not_found");
@@ -72,9 +93,9 @@ impl Engine {
         }
         let mut moved = source.clone();
         let mut remainder = None;
-        let mut next_allocator = self.next_generated_lot_id;
+        let mut next_allocator = cursor;
         if quantity < source.quantity {
-            let Some((id, next)) = self.next_lot_id_candidate() else {
+            let Some((id, next)) = self.lot_id_candidate_from(cursor) else {
                 return Err("stock_id_allocator_exhausted");
             };
             moved.id = id;
@@ -139,11 +160,19 @@ impl Engine {
         Ok(())
     }
 
-    fn open_gift(
-        &self,
-        id: &RequestId,
-    ) -> Result<(ActorId, ActorId, StockLotId, u64), &'static str> {
-        let mut gift = None;
+    pub(super) fn lot_id_candidate_from(&self, mut cursor: u64) -> Option<(StockLotId, u64)> {
+        loop {
+            let next = cursor.checked_add(1)?;
+            let id = StockLotId::new(format!("LOT_M1_{cursor:016X}"));
+            if !self.world.entities().contains(&id.entity_id()) {
+                return Some((id, next));
+            }
+            cursor = next;
+        }
+    }
+
+    fn open_offer(&self, id: &RequestId) -> Result<OpenOffer, &'static str> {
+        let mut offer = None;
         for event in &self.events {
             match &event.kind {
                 WorldEventKind::GiftOffered {
@@ -151,13 +180,32 @@ impl Engine {
                     lot_id,
                     quantity,
                 } if event.request_id.as_ref() == Some(id) => {
-                    let Some(giver) = event.actor_id.clone() else {
-                        return Err("invalid_offer");
-                    };
-                    gift = Some((giver, recipient_id.clone(), lot_id.clone(), *quantity));
+                    let giver = event.actor_id.clone().ok_or("invalid_offer")?;
+                    offer = Some((
+                        giver,
+                        Gift {
+                            recipient_id: recipient_id.clone(),
+                            lot_id: lot_id.clone(),
+                            quantity: *quantity,
+                        },
+                        None,
+                    ));
+                }
+                WorldEventKind::SaleOffered { terms } if event.request_id.as_ref() == Some(id) => {
+                    let giver = event.actor_id.clone().ok_or("invalid_offer")?;
+                    offer = Some((
+                        giver,
+                        Gift {
+                            recipient_id: terms.recipient_id.clone(),
+                            lot_id: terms.lot_id.clone(),
+                            quantity: terms.quantity,
+                        },
+                        Some((terms.payment_lot_id.clone(), terms.payment_quantity)),
+                    ));
                 }
                 WorldEventKind::OfferCanceled { offer_id }
                 | WorldEventKind::GiftAccepted { offer_id, .. }
+                | WorldEventKind::SaleAccepted { offer_id, .. }
                     if offer_id == id =>
                 {
                     return Err("offer_closed");
@@ -165,7 +213,32 @@ impl Engine {
                 _ => {}
             }
         }
-        gift.ok_or("offer_not_found")
+        offer.ok_or("offer_not_found")
+    }
+
+    fn validate_sale(&self, seller: &ActorId, terms: &SaleTerms) -> Result<(), &'static str> {
+        if terms.lot_id == terms.payment_lot_id {
+            return Err("overlapping_legs");
+        }
+        self.colocated(seller, &terms.recipient_id)?;
+        for (id, quantity, owner) in [
+            (&terms.lot_id, terms.quantity, seller),
+            (
+                &terms.payment_lot_id,
+                terms.payment_quantity,
+                &terms.recipient_id,
+            ),
+        ] {
+            let lot = self.world.stock_lot(id).ok_or("stock_lot_not_found")?;
+            if lot.holder_id != owner.entity_id()
+                || lot.legal_owner_id != owner.entity_id()
+                || quantity == 0
+                || quantity > lot.quantity
+            {
+                return Err("invalid_sale");
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn prepare_stock(
@@ -174,8 +247,14 @@ impl Engine {
     ) -> Result<PreparedStock, &'static str> {
         let actor = &proposal.actor_id;
         let effect = &proposal.desired_effects[0];
-        let mut transfer = None;
+        let mut transfers = Vec::new();
         let kind = match effect.kind.as_str() {
+            "offer_sale" => {
+                let terms: SaleTerms =
+                    serde_json::from_value(effect.payload.clone()).map_err(|_| "invalid_sale")?;
+                self.validate_sale(actor, &terms)?;
+                WorldEventKind::SaleOffered { terms }
+            }
             "offer_gift" => {
                 let p: Gift =
                     serde_json::from_value(effect.payload.clone()).map_err(|_| "invalid_gift")?;
@@ -199,7 +278,10 @@ impl Engine {
             "accept_offer" | "cancel_offer" => {
                 let p: Offer =
                     serde_json::from_value(effect.payload.clone()).map_err(|_| "invalid_offer")?;
-                let (giver, recipient, lot_id, quantity) = self.open_gift(&p.offer_id)?;
+                let (giver, gift, payment) = self.open_offer(&p.offer_id)?;
+                let recipient = gift.recipient_id;
+                let lot_id = gift.lot_id;
+                let quantity = gift.quantity;
                 if effect.kind == "cancel_offer" {
                     if actor != &giver && actor != &recipient {
                         return Err("not_offer_party");
@@ -217,24 +299,60 @@ impl Engine {
                     if lot.legal_owner_id != giver.entity_id() {
                         return Err("owner_changed");
                     }
-                    let prepared = self.prepare_transfer(
-                        &lot_id,
-                        quantity,
-                        &giver,
-                        &recipient,
-                        Some(&recipient),
-                    )?;
-                    let transferred_lot_id = prepared
-                        .remainder
-                        .as_ref()
-                        .map(|_| prepared.moved.id.clone());
-                    transfer = Some(prepared);
-                    WorldEventKind::GiftAccepted {
-                        offer_id: p.offer_id,
-                        lot_id,
-                        transferred_lot_id,
-                        quantity,
-                        recipient_id: recipient,
+                    if let Some((payment_lot, payment_quantity)) = payment {
+                        let terms = SaleTerms {
+                            recipient_id: recipient.clone(),
+                            lot_id: lot_id.clone(),
+                            quantity,
+                            payment_lot_id: payment_lot.clone(),
+                            payment_quantity,
+                        };
+                        self.validate_sale(&giver, &terms)?;
+                        let goods = self.prepare_transfer(
+                            &lot_id,
+                            quantity,
+                            &giver,
+                            &recipient,
+                            Some(&recipient),
+                        )?;
+                        let funds = self.prepare_transfer_from(
+                            &payment_lot,
+                            payment_quantity,
+                            &recipient,
+                            &giver,
+                            Some(&giver),
+                            goods.next_allocator,
+                        )?;
+                        let goods_lot_id = goods.remainder.as_ref().map(|_| goods.moved.id.clone());
+                        let payment_lot_id =
+                            funds.remainder.as_ref().map(|_| funds.moved.id.clone());
+                        transfers.push(goods);
+                        transfers.push(funds);
+                        WorldEventKind::SaleAccepted {
+                            offer_id: p.offer_id,
+                            goods_lot_id,
+                            payment_lot_id,
+                        }
+                    } else {
+                        let prepared = self.prepare_transfer(
+                            &lot_id,
+                            quantity,
+                            &giver,
+                            &recipient,
+                            Some(&recipient),
+                        )?;
+                        let transferred_lot_id = prepared
+                            .remainder
+                            .as_ref()
+                            .map(|_| prepared.moved.id.clone());
+                        transfers.push(prepared);
+                        WorldEventKind::GiftAccepted {
+                            offer_id: p.offer_id,
+                            lot_id,
+                            transferred_lot_id,
+                            quantity,
+                            recipient_id: recipient,
+                        }
                     }
                 }
             }
@@ -247,7 +365,7 @@ impl Engine {
                     .remainder
                     .as_ref()
                     .map(|_| prepared.moved.id.clone());
-                transfer = Some(prepared);
+                transfers.push(prepared);
                 WorldEventKind::PossessionTaken {
                     lot_id: p.lot_id,
                     transferred_lot_id,
@@ -271,7 +389,7 @@ impl Engine {
                 parent_event_ids: vec![],
                 kind,
             },
-            transfer,
+            transfers,
             next_sequence,
         })
     }
@@ -281,7 +399,7 @@ impl Engine {
         prepared: PreparedStock,
         journal: &mut AdvanceJournal,
     ) -> Result<WorldEvent, EngineError> {
-        if let Some(transfer) = prepared.transfer {
+        for transfer in prepared.transfers {
             self.apply_transfer(transfer, journal)?;
         }
         self.next_event_sequence = prepared.next_sequence;

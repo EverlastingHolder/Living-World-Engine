@@ -41,7 +41,7 @@ impl Engine {
                 }
                 self.repair_action(proposal, journal)
             }
-            "offer_gift" | "accept_offer" | "cancel_offer" | "take_possession" => {
+            "offer_sale" | "offer_gift" | "accept_offer" | "cancel_offer" | "take_possession" => {
                 if proposal
                     .method_hint
                     .as_deref()
