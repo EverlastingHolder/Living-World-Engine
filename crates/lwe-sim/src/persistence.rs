@@ -2,7 +2,6 @@
 
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
 use std::error::Error;
 use std::fmt;
 use std::fmt::{Display, Formatter};
@@ -18,8 +17,8 @@ use crate::events::{
 use crate::model::{RequestId, WorldState};
 use crate::runtime::{Scheduled, SchedulerState, Sequence, SimMinute};
 
-const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v3";
-pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v3";
+const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v4";
+pub const ENGINE_RULESET_VERSION: &str = "lwe-m2-rules-v4";
 
 #[derive(Debug)]
 pub enum SnapshotError {
@@ -128,7 +127,12 @@ struct SnapshotEnvelope {
     now_minute: SimMinute,
     world_facts: WorldState,
     agent_private_state: AgentPrivateState,
-    active_works: Vec<Value>,
+    knowledge:
+        std::collections::BTreeMap<crate::model::ActorId, Vec<crate::engine::KnowledgeRecord>>,
+    messages: std::collections::BTreeMap<RequestId, crate::engine::Message>,
+    active_works: std::collections::BTreeMap<crate::model::StructureId, crate::engine::RepairWork>,
+    consumption_grants:
+        std::collections::BTreeMap<crate::model::StockLotId, crate::engine::ConsumptionGrant>,
     scheduled_queue: Vec<Scheduled<EngineTask>>,
     next_sequence: Sequence,
     rng_algorithm_id: String,
@@ -290,7 +294,13 @@ struct SnapshotEnvelopeRef<'a> {
     now_minute: SimMinute,
     world_facts: &'a WorldState,
     agent_private_state: &'a AgentPrivateState,
-    active_works: &'static [Value],
+    knowledge:
+        &'a std::collections::BTreeMap<crate::model::ActorId, Vec<crate::engine::KnowledgeRecord>>,
+    messages: &'a std::collections::BTreeMap<RequestId, crate::engine::Message>,
+    active_works:
+        &'a std::collections::BTreeMap<crate::model::StructureId, crate::engine::RepairWork>,
+    consumption_grants:
+        &'a std::collections::BTreeMap<crate::model::StockLotId, crate::engine::ConsumptionGrant>,
     scheduled_queue: crate::runtime::SchedulerTasksRef<'a, EngineTask>,
     next_sequence: Sequence,
     rng_algorithm_id: &'static str,
@@ -329,7 +339,10 @@ impl SnapshotEnvelope {
             now_minute: state.now,
             world_facts: state.world,
             agent_private_state: state.agent_private_state,
-            active_works: &[],
+            knowledge: state.knowledge,
+            messages: state.messages,
+            active_works: state.repairs,
+            consumption_grants: state.grants,
             scheduled_queue: state.scheduled_queue,
             next_sequence: state.next_sequence,
             rng_algorithm_id: state.rng_algorithm_id,
@@ -368,9 +381,6 @@ impl SnapshotEnvelope {
                 self.event_log_hash_algorithm,
             ));
         }
-        if !self.active_works.is_empty() {
-            return Err(SnapshotError::UnsupportedM1ActiveWorks);
-        }
         if self.input_trace_cursor != self.input_trace.len() {
             return Err(SnapshotError::InputTraceCursorMismatch);
         }
@@ -397,6 +407,10 @@ impl SnapshotEnvelope {
         }
 
         Engine::restore(EngineState {
+            knowledge: self.knowledge,
+            messages: self.messages,
+            repairs: self.active_works,
+            grants: self.consumption_grants,
             bootstrap: self.bootstrap,
             agent_private_state: self.agent_private_state,
             world: self.world_facts,

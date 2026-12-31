@@ -124,6 +124,194 @@ impl ProposedInteraction {
         }
     }
 
+    pub fn attempt_travel(
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        let mut proposal = Self::begin_travel(request_id, actor_id, route_id, submitted_at_minute);
+        proposal.desired_effects[0].kind = "attempt_travel".to_owned();
+        proposal.method_hint = Some("attempt_travel".to_owned());
+        proposal
+    }
+
+    pub fn observe_structure(
+        request_id: RequestId,
+        actor_id: ActorId,
+        structure_id: StructureId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "observe_structure",
+            serde_json::json!({"structure_id":structure_id}),
+            at,
+        )
+    }
+
+    pub fn tell_condition(
+        request_id: RequestId,
+        actor_id: ActorId,
+        recipient_id: ActorId,
+        structure_id: StructureId,
+        condition: u16,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "tell_condition",
+            serde_json::json!({"recipient_id":recipient_id,"structure_id":structure_id,"condition":condition}),
+            at,
+        )
+    }
+
+    pub fn start_repair(
+        request_id: RequestId,
+        actor_id: ActorId,
+        structure_id: StructureId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "start_repair",
+            serde_json::json!({"structure_id":structure_id}),
+            at,
+        )
+    }
+
+    pub fn grant_consumption(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "grant_consumption",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id}),
+            at,
+        )
+    }
+
+    pub fn revoke_consumption(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "revoke_consumption",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id}),
+            at,
+        )
+    }
+
+    pub fn offer_sale(
+        request_id: RequestId,
+        actor_id: ActorId,
+        terms: SaleTerms,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "offer_sale",
+            serde_json::json!(terms),
+            at,
+        )
+    }
+
+    pub fn offer_gift(
+        request_id: RequestId,
+        actor_id: ActorId,
+        recipient_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "offer_gift",
+            serde_json::json!({"recipient_id":recipient_id,"lot_id":lot_id,"quantity":quantity}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn accept_offer(
+        request_id: RequestId,
+        actor_id: ActorId,
+        offer_id: RequestId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "accept_offer",
+            serde_json::json!({"offer_id":offer_id}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn cancel_offer(
+        request_id: RequestId,
+        actor_id: ActorId,
+        offer_id: RequestId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "cancel_offer",
+            serde_json::json!({"offer_id":offer_id}),
+            submitted_at_minute,
+        )
+    }
+
+    pub fn take_possession(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "take_possession",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id,"quantity":quantity}),
+            submitted_at_minute,
+        )
+    }
+
+    fn stock_proposal(
+        request_id: RequestId,
+        actor_id: ActorId,
+        kind: &str,
+        payload: Value,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        Self::new(
+            request_id,
+            actor_id,
+            vec![DesiredEffect::new(kind, payload)],
+            vec![],
+            Some(kind.to_owned()),
+            None,
+            submitted_at_minute,
+        )
+    }
+
     pub fn transfer_possession(
         request_id: RequestId,
         actor_id: ActorId,
@@ -151,6 +339,17 @@ impl ProposedInteraction {
     }
 }
 
+/// Terms proposed by a seller for an explicitly accepted exchange.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaleTerms {
+    pub recipient_id: ActorId,
+    pub lot_id: StockLotId,
+    pub quantity: u64,
+    pub payment_lot_id: StockLotId,
+    pub payment_quantity: u64,
+}
+
 /// A signed timestamp used only for observations and historical facts before T=0.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
@@ -167,12 +366,14 @@ impl HistoricalMinute {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Location {
     pub id: LocationId,
     pub name: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RouteRequirement {
     pub object_id: StructureId,
     #[serde(rename = "min_condition")]
@@ -180,6 +381,7 @@ pub struct RouteRequirement {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Route {
     pub id: RouteId,
     pub from: LocationId,
@@ -191,6 +393,7 @@ pub struct Route {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Structure {
     pub id: StructureId,
     pub kind: String,
@@ -207,6 +410,7 @@ pub enum ActorKind {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub enum Position {
     AtLocation(LocationId),
     InTransit {
@@ -219,6 +423,7 @@ pub enum Position {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActorMetadata {
     pub role_hint: String,
     pub initial_interest_tags: Vec<String>,
@@ -226,6 +431,7 @@ pub struct ActorMetadata {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Actor {
     pub id: ActorId,
     pub name: String,
@@ -235,6 +441,7 @@ pub struct Actor {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct StockLot {
     pub id: StockLotId,
     pub resource: ResourceId,
@@ -243,8 +450,23 @@ pub struct StockLot {
     pub legal_owner_id: EntityId,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairCalibration {
+    pub subject_id: StructureId,
+    pub stage_count: u16,
+    pub checkpoint_minutes: u16,
+    pub checkpoints_per_stage: u16,
+    pub wood_cost_per_checkpoint: Vec<u64>,
+    pub condition_gain_per_checkpoint: u16,
+    pub condition_threshold_to_start_next_stage: u16,
+    pub max_condition: u16,
+    pub work_requires_actor_present: bool,
+}
+
 /// Authoritative facts. Fields are private so callers cannot bypass validation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct WorldState {
     entities: BTreeSet<EntityId>,
     locations: BTreeMap<LocationId, Location>,
@@ -252,6 +474,7 @@ pub struct WorldState {
     structures: BTreeMap<StructureId, Structure>,
     actors: BTreeMap<ActorId, Actor>,
     stock_lots: BTreeMap<StockLotId, StockLot>,
+    repair_calibrations: BTreeMap<StructureId, RepairCalibration>,
 }
 
 impl WorldState {
@@ -267,6 +490,7 @@ impl WorldState {
     ) -> Result<Self, WorldValidationError> {
         let state = Self {
             entities: BTreeSet::new(),
+            repair_calibrations: BTreeMap::new(),
             locations: unique_by_id(locations, |item| item.id.clone())?,
             routes: unique_by_id(routes, |item| item.id.clone())?,
             structures: unique_by_id(structures, |item| item.id.clone())?,
@@ -329,6 +553,54 @@ impl WorldState {
         self.stock_lots.get(id)
     }
 
+    pub fn repair_calibration(&self, id: &StructureId) -> Option<&RepairCalibration> {
+        self.repair_calibrations.get(id)
+    }
+
+    pub(crate) fn install_repair_calibration(
+        &mut self,
+        calibration: RepairCalibration,
+    ) -> Result<(), WorldValidationError> {
+        let id = calibration.subject_id.clone();
+        if self.repair_calibrations.contains_key(&id)
+            || !self.valid_repair_calibration(&id, &calibration)
+        {
+            return Err(WorldValidationError::InvalidRepairCalibration(id));
+        }
+        self.repair_calibrations.insert(id, calibration);
+        Ok(())
+    }
+
+    fn valid_repair_calibration(&self, id: &StructureId, c: &RepairCalibration) -> bool {
+        self.structures.get(id).is_some_and(|s| {
+            &c.subject_id == id
+                && c.stage_count > 0
+                && c.checkpoint_minutes > 0
+                && c.checkpoints_per_stage > 0
+                && c.condition_gain_per_checkpoint > 0
+                && c.wood_cost_per_checkpoint.len() == usize::from(c.checkpoints_per_stage)
+                && c.max_condition == s.max_condition
+                && c.condition_threshold_to_start_next_stage <= c.max_condition
+                && self.routes.contains_key(&s.spans_route_id)
+        })
+    }
+
+    pub(crate) fn replace_structure_condition_for_engine(
+        &mut self,
+        id: &StructureId,
+        condition: u16,
+    ) -> Option<u16> {
+        let structure = self.structures.get_mut(id)?;
+        if condition > structure.max_condition {
+            return None;
+        }
+        Some(std::mem::replace(&mut structure.condition, condition))
+    }
+
+    pub(crate) fn structure(&self, id: &StructureId) -> Option<&Structure> {
+        self.structures.get(id)
+    }
+
     pub fn structure_condition(&self, id: &StructureId) -> Option<(u16, u16)> {
         self.structures
             .get(id)
@@ -343,6 +615,11 @@ impl WorldState {
     }
 
     pub(crate) fn validate(&self) -> Result<(), WorldValidationError> {
+        for (id, calibration) in &self.repair_calibrations {
+            if !self.valid_repair_calibration(id, calibration) {
+                return Err(WorldValidationError::InvalidRepairCalibration(id.clone()));
+            }
+        }
         let mut expected_entities = BTreeSet::new();
         let typed_ids = self
             .locations
@@ -534,6 +811,7 @@ fn unique_by_id<K: Ord, V>(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorldValidationError {
+    InvalidRepairCalibration(StructureId),
     DuplicateTypedId,
     EmptyEntityId,
     EntityIndexMismatch,

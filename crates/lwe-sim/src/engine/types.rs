@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum InputTraceRecord {
     Submit(ProposedInteraction),
     AdvanceTo(SimMinute),
@@ -36,6 +37,7 @@ pub enum CausalOrigin {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum WorldEventKind {
     TravelStarted {
         route_id: RouteId,
@@ -43,11 +45,85 @@ pub enum WorldEventKind {
         destination: crate::model::LocationId,
         arrival_minute: SimMinute,
     },
+    TravelBlocked {
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+    },
     TravelArrived {
         actor_id: ActorId,
         route_id: RouteId,
         origin: crate::model::LocationId,
         destination: crate::model::LocationId,
+    },
+    StructureObserved {
+        structure_id: crate::model::StructureId,
+        condition: u16,
+    },
+    MessageStarted {
+        recipient_id: ActorId,
+        structure_id: crate::model::StructureId,
+        condition: u16,
+    },
+    MessageDelivered {
+        recipient_id: ActorId,
+        structure_id: crate::model::StructureId,
+    },
+    MessageInterrupted {
+        recipient_id: ActorId,
+    },
+    RepairStarted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    RepairCheckpoint {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+        checkpoint: u16,
+    },
+    RepairStageCompleted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    RepairInterrupted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    ConsumptionGranted {
+        holder_id: ActorId,
+        lot_id: StockLotId,
+    },
+    ConsumptionRevoked {
+        holder_id: ActorId,
+        lot_id: StockLotId,
+    },
+    SaleOffered {
+        terms: crate::model::SaleTerms,
+    },
+    SaleAccepted {
+        offer_id: RequestId,
+        goods_lot_id: Option<StockLotId>,
+        payment_lot_id: Option<StockLotId>,
+    },
+    GiftOffered {
+        recipient_id: ActorId,
+        lot_id: StockLotId,
+        quantity: u64,
+    },
+    OfferCanceled {
+        offer_id: RequestId,
+    },
+    GiftAccepted {
+        offer_id: RequestId,
+        lot_id: StockLotId,
+        transferred_lot_id: Option<StockLotId>,
+        quantity: u64,
+        recipient_id: ActorId,
+    },
+    PossessionTaken {
+        lot_id: StockLotId,
+        transferred_lot_id: Option<StockLotId>,
+        quantity: u64,
+        holder_id: ActorId,
     },
     StockPossessionTransferred {
         stock_lot_id: StockLotId,
@@ -75,6 +151,8 @@ pub struct WorldEvent {
 pub enum Disposition {
     Succeeded,
     RejectedBeforeAttempt,
+    AttemptFailed,
+    Interrupted,
     UnsupportedByCurrentModel,
 }
 
@@ -90,8 +168,10 @@ pub struct OperationResolution {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", content = "result", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub enum SubmitOutcome {
     Pending { request_id: RequestId },
+    Scheduled { request_id: RequestId },
     Resolved(OperationResolution),
 }
 
@@ -107,8 +187,16 @@ pub struct DiagnosticRecord {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub(crate) enum EngineTask {
     Input(ProposedInteraction),
+    MessageDelivery {
+        request_id: RequestId,
+    },
+    RepairCheckpoint {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
     TransitArrival {
         request_id: RequestId,
         actor_id: ActorId,
@@ -126,6 +214,7 @@ pub(crate) enum EngineTask {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RequestStatus {
     Pending,
+    Scheduled(OperationResolution),
     Resolved(OperationResolution),
 }
 
@@ -141,6 +230,7 @@ pub enum EngineError {
     InvalidWorld(WorldValidationError),
     InvalidRngState,
     InvalidBootstrap,
+    UnsupportedBootstrapTransit,
     InvalidPrivateState,
     EmptyRequestId,
     InputSubmittedInPast,
@@ -164,6 +254,8 @@ impl std::fmt::Display for EngineError {
             Self::InvalidBootstrap => {
                 formatter.write_str("world bootstrap is invalid or incompatible")
             }
+            Self::UnsupportedBootstrapTransit => formatter
+                .write_str("bootstrap transit requires a scheduled arrival and causal history"),
             Self::InvalidPrivateState => {
                 formatter.write_str("agent-private state references an unknown actor")
             }

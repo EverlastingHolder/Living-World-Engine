@@ -8,9 +8,10 @@ use serde_json::Value;
 use crate::bootstrap::{
     AgentPrivateState, BootstrapMetadata, ScenarioMetadata, WorldBootstrap, WorldConfig,
 };
+pub use crate::model::RepairCalibration;
 use crate::model::{
     Actor, ActorId, ActorKind, ActorMetadata, HistoricalMinute, Location, LocationId, Position,
-    ResourceId, Route, StockLot, Structure, StructureId, WorldState, WorldValidationError,
+    ResourceId, Route, StockLot, Structure, WorldState, WorldValidationError,
 };
 use crate::runtime::SimMinute;
 
@@ -54,20 +55,6 @@ pub struct PrehistoryRecord {
     pub cause: String,
     pub condition_before: u16,
     pub condition_after: u16,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RepairCalibration {
-    pub subject_id: StructureId,
-    pub stage_count: u16,
-    pub checkpoint_minutes: u16,
-    pub checkpoints_per_stage: u16,
-    pub wood_cost_per_checkpoint: Vec<u64>,
-    pub condition_gain_per_checkpoint: u16,
-    pub condition_threshold_to_start_next_stage: u16,
-    pub max_condition: u16,
-    pub work_requires_actor_present: bool,
 }
 
 /// Initial data preserved independently from any future agent reasoning.
@@ -170,14 +157,18 @@ impl Fixture {
                 },
                 "initial_private_beliefs": self.private_beliefs,
                 "prehistory": self.prehistory,
-                "repair_calibration": self.repair_calibration,
+                "repair_calibration": self.repair_calibration.clone(),
                 "expected_initial_totals_assert_only": self.expected_initial_totals_assert_only,
                 "initial_active_works": self.initial_active_works,
                 "initial_scheduled_external_commands": self.initial_scheduled_external_commands,
             }),
         };
+        let mut world = self.world;
+        world
+            .install_repair_calibration(self.repair_calibration)
+            .map_err(FixtureError::InvalidWorld)?;
         Ok(WorldBootstrap {
-            world: self.world,
+            world,
             config: WorldConfig {
                 start_minute: self.simulation.start_minute,
                 baseline_law_mode: self.simulation.law_mode,

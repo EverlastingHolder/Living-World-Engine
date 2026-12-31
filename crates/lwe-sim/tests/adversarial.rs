@@ -310,7 +310,7 @@ fn empty_or_whitespace_request_ids_are_rejected_without_mutation() {
             Ok(SubmitOutcome::Resolved(resolution)) => {
                 resolution.disposition == Disposition::RejectedBeforeAttempt
             }
-            Ok(SubmitOutcome::Pending { .. }) => false,
+            Ok(SubmitOutcome::Pending { .. } | SubmitOutcome::Scheduled { .. }) => false,
         };
 
         assert!(rejected, "request id {request_id:?} must be rejected");
