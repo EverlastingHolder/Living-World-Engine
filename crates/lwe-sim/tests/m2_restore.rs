@@ -528,3 +528,75 @@ fn rejects_fabricated_well_formed_knowledge() {
     forged["knowledge"]["N2"] = json!([record]);
     assert!(decode_snapshot(&forged.to_string()).is_err());
 }
+
+#[test]
+fn rejects_unknown_fields_in_typed_m2_snapshot_records() {
+    let mut e = at_step(13);
+    submit(
+        &mut e,
+        ProposedInteraction::observe_structure(
+            RequestId::new("OBS"),
+            ActorId::new("N1"),
+            StructureId::new("BRIDGE"),
+            minute(90),
+        ),
+        Disposition::Succeeded,
+    );
+    assert!(matches!(
+        e.submit(ProposedInteraction::tell_condition(
+            RequestId::new("TELL"),
+            ActorId::new("N1"),
+            ActorId::new("N2"),
+            StructureId::new("BRIDGE"),
+            45,
+            minute(90)
+        ))
+        .unwrap(),
+        SubmitOutcome::Scheduled { .. }
+    ));
+    let value = snapshot(&e);
+    for path in [
+        "/knowledge/N1/0",
+        "/messages/TELL",
+        "/active_works/BRIDGE",
+        "/consumption_grants/LOT_N3_WOOD",
+        "/scheduled_queue/0",
+        "/scheduled_queue/0/payload",
+        "/scheduled_queue/0/payload/payload",
+    ] {
+        let mut forged = value.clone();
+        let record = forged
+            .pointer_mut(path)
+            .unwrap_or_else(|| panic!("missing {path}"));
+        record
+            .as_object_mut()
+            .unwrap()
+            .insert("injected_source".into(), json!("extra"));
+        let error = decode_snapshot(&forged.to_string())
+            .err()
+            .expect("unknown field accepted");
+        assert!(
+            matches!(error, lwe_sim::persistence::SnapshotError::InvalidJson(ref cause)
+            if (cause.contains("unknown field") || cause.contains("expected \"kind\" or \"payload\"")) && cause.contains("injected_source")),
+            "{path}: {error}"
+        );
+    }
+}
+
+#[test]
+fn opaque_private_data_keeps_unknown_fields() {
+    let mut value = snapshot(&m2_support::engine());
+    value["agent_private_state"]["agents"]["N1"] =
+        json!({"injected_source": {"nested": [1, 2, 3]}});
+    value["bootstrap"]["metadata"]["initial_agent_private_state"]["agents"]["N1"] =
+        json!({"initial": {"unknown": [4, 5]}});
+    let restored = decode_snapshot(&value.to_string()).unwrap();
+    assert_eq!(
+        snapshot(&restored)["bootstrap"]["metadata"]["initial_agent_private_state"]["agents"]["N1"],
+        value["bootstrap"]["metadata"]["initial_agent_private_state"]["agents"]["N1"]
+    );
+    assert_eq!(
+        snapshot(&restored)["agent_private_state"]["agents"]["N1"],
+        value["agent_private_state"]["agents"]["N1"]
+    );
+}
