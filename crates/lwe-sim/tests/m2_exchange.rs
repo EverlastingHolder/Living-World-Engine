@@ -255,3 +255,120 @@ fn partial_sale_splits_both_legs_without_duplicate_ids() {
 
     conserved(&engine);
 }
+
+#[test]
+fn sale_during_repair_rechecks_only_required_stock() {
+    use lwe_sim::engine::{RepairStatus, SubmitOutcome};
+    use lwe_sim::model::StructureId;
+    for (lot, price, expected) in [
+        ("LOT_N1_WOOD", 1, RepairStatus::Interrupted),
+        ("LOT_P_WOOD", 1, RepairStatus::Scheduled),
+        ("LOT_N1_WOOD", 99, RepairStatus::Scheduled),
+    ] {
+        let mut engine = m2_support::funded_builder();
+        let start = ProposedInteraction::start_repair(
+            RequestId::new("S"),
+            ActorId::new("N1"),
+            StructureId::new("BRIDGE"),
+            engine.now(),
+        );
+        assert!(matches!(
+            engine.submit(start).unwrap(),
+            SubmitOutcome::Scheduled { .. }
+        ));
+        let before = engine.world().clone();
+        let proposal = ProposedInteraction::offer_sale(
+            RequestId::new("O"),
+            ActorId::new("N1"),
+            SaleTerms {
+                recipient_id: ActorId::new("N3"),
+                lot_id: StockLotId::new(lot),
+                quantity: 1,
+                payment_lot_id: StockLotId::new("LOT_N3_COIN"),
+                payment_quantity: price,
+            },
+            engine.now(),
+        );
+        let result = resolve(&mut engine, proposal);
+        if price == 99 {
+            assert_eq!(result.disposition, Disposition::RejectedBeforeAttempt);
+            assert_eq!(engine.world(), &before);
+        } else {
+            assert_eq!(result.disposition, Disposition::Succeeded);
+            succeeded(&mut engine, accept("A", "N3", "O"));
+        }
+        assert_eq!(
+            engine.repair(&StructureId::new("BRIDGE")).unwrap().status,
+            expected
+        );
+        assert_eq!(
+            engine.world().total_quantity(&ResourceId::new("wood")),
+            Some(12)
+        );
+        assert_eq!(
+            engine.world().total_quantity(&ResourceId::new("coin")),
+            Some(56)
+        );
+        let mut restored = decode_snapshot(&encode_snapshot(&engine).unwrap()).unwrap();
+        restored.advance_to(SimMinute::new(240)).unwrap();
+        assert_eq!(
+            restored
+                .world()
+                .structure_condition(&StructureId::new("BRIDGE"))
+                .unwrap()
+                .0,
+            if expected == RepairStatus::Interrupted {
+                40
+            } else {
+                60
+            }
+        );
+    }
+}
+
+#[test]
+fn partial_sale_skips_unrelated_second_candidate_id() {
+    let mut fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../scenarios/old_crossing/fixture.v0.json"
+    ))
+    .unwrap();
+    let unrelated = fixture["stock_lots"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|lot| lot["id"] == "LOT_N4_COIN")
+        .unwrap();
+    unrelated["id"] = serde_json::json!("LOT_M1_0000000000000001");
+    let mut engine =
+        Engine::new(lwe_sim::fixture::Fixture::from_json_str(&fixture.to_string()).unwrap())
+            .unwrap();
+    let occupied = engine
+        .world()
+        .stock_lot(&StockLotId::new("LOT_M1_0000000000000001"))
+        .unwrap()
+        .clone();
+    succeeded(&mut engine, sale("O", "N1", 2, "LOT_N1_COIN", 2));
+    succeeded(&mut engine, accept("A", "N1", "O"));
+    let WorldEventKind::SaleAccepted {
+        goods_lot_id,
+        payment_lot_id,
+        ..
+    } = &engine.events().last().unwrap().kind
+    else {
+        panic!("expected settlement")
+    };
+    assert_eq!(
+        goods_lot_id,
+        &Some(StockLotId::new("LOT_M1_0000000000000000"))
+    );
+    assert_eq!(
+        payment_lot_id,
+        &Some(StockLotId::new("LOT_M1_0000000000000002"))
+    );
+    assert_eq!(engine.world().stock_lot(&occupied.id), Some(&occupied));
+    assert_eq!(amount(&engine, "grain", "N1", "N1"), 2);
+    assert_eq!(amount(&engine, "coin", "N1", "N1"), 2);
+    conserved(&engine);
+    let restored = decode_snapshot(&encode_snapshot(&engine).unwrap()).unwrap();
+    assert_eq!(restored.world(), engine.world());
+}
