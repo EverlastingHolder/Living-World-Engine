@@ -2,7 +2,7 @@
 
 > Экспериментальный симулятор автономного фэнтезийного мира на Rust.
 
-**Стадия:** M1 завершён и принят 2026-11-11 (PR [#1](https://github.com/EverlastingHolder/Living-World-Engine/pull/1), проверка CI на `master` успешна). M2 не начат и требует отдельного разрешения.
+**Стадия:** M1 завершён и принят 2026-11-11 (PR [#1](https://github.com/EverlastingHolder/Living-World-Engine/pull/1), проверка CI на `master` успешна). M2 реализуется в отдельной ветке по разрешению LWE-5–12; итоговая приёмка ещё не проведена.
 
 ## Идея
 
@@ -29,6 +29,14 @@
 **Инженерные документы:** [AGENTS.md](AGENTS.md) — правила Codex; [Rust Engine Architecture](docs/ENGINE_ARCHITECTURE.md), [Rust Guidelines](docs/RUST_GUIDELINES.md), [Repository Structure](docs/REPOSITORY_STRUCTURE.md), [Engineering Workflow](docs/ENGINEERING_WORKFLOW.md). Это технические детали M1, не новые принятые D-решения.
 
 **M0 design baseline:** [контракт реализации](docs/M0_IMPLEMENTATION_CONTRACT.md), [матрица проверок](docs/M0_ACCEPTANCE_MATRIX.md), [результат аудита](docs/M0_REVIEW.md), [reference fixture](scenarios/old_crossing/fixture.v0.json). Эти документы фиксируют исходные требования и статическую сверку; исполнение движком в M0 не подразумевалось. Покрытие M1, ограничения и локальный транзакционный рефакторинг описаны в [M1 review](docs/M1_REVIEW.md) и [отчёте рефакторинга](docs/M1_REFACTOR_REPORT.md).
+
+## Управляемый показ M2
+
+```sh
+cargo run -p lwe-sim --example m2_repair
+```
+
+Две ветки от общего снимка показывают прерывание ремонта и открытие прохода. Входы и согласие задаёт доверенный хост, автономного выбора NPC и аутентификации нет. Снимки M2 используют `lwe.snapshot.v4` / `lwe-m2-rules-v4`; v3 отклоняется без миграции. Состояние этапа описано в [контракте M0](docs/M0_IMPLEMENTATION_CONTRACT.md#10-реализованная-часть-m2) и [журнале](docs/PROJECT_LOG.md).
 
 ## Быстрый запуск M1
 
@@ -80,7 +88,7 @@ cargo run -p lwe-sim --example old_crossing -- \
 - [Журнал проекта и открытые вопросы](docs/PROJECT_LOG.md)
 - [Адаптивная симуляция и тепловой след](docs/ADAPTIVE_SIMULATION.md)
 
-**Граница этапа:** в M1 реализуется небольшой детерминированный world core и сценарий проверки. Автономные NPC, ремонтные работы, динамические изменения законов и другие части следующих этапов не включены. Последнее явно принятое продуктовое решение — D-032.
+**Граница этапа:** M1 принят, M2 добавляет управляемые взаимодействия. Автономные NPC и динамические изменения законов остаются за пределами M2. Последнее явно принятое продуктовое решение — D-032.
 
 Core принимает scenario-neutral `WorldBootstrap`; сведения конкретной сцены могут отсутствовать или храниться непрозрачно как metadata. Начальные fixture beliefs и текущее opaque private-state snapshot поле разделены для точного сохранения данных; M1 не интерпретирует и не обновляет знания NPC.
 
