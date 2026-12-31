@@ -39,6 +39,26 @@ struct Permission {
     lot_id: StockLotId,
 }
 
+// A stage needs a start, each checkpoint and a completion event. Its first
+// checkpoint is scheduled now and the rest are scheduled as they are reached.
+fn stage_capacity(
+    now: SimMinute,
+    remaining: u16,
+    minutes: u16,
+    event_sequence: u64,
+    queue_sequence: u64,
+) -> Option<SimMinute> {
+    let count = u64::from(remaining);
+    if count == 0 {
+        return None;
+    }
+    let duration = u64::from(minutes).checked_mul(count)?;
+    now.checked_add(duration)?;
+    event_sequence.checked_add(count.checked_add(2)?)?;
+    queue_sequence.checked_add(count)?;
+    now.checked_add(u64::from(minutes))
+}
+
 impl Engine {
     pub fn repair(&self, id: &StructureId) -> Option<&RepairWork> {
         self.repairs.get(id)
@@ -250,7 +270,10 @@ impl Engine {
         {
             return Err(ChangeError::Rejected("stage_unavailable"));
         }
-        let remaining = calibration.checkpoints_per_stage - completed;
+        let remaining = calibration
+            .checkpoints_per_stage
+            .checked_sub(completed)
+            .ok_or(ChangeError::Rejected("invalid_progress"))?;
         if condition
             .checked_add(
                 calibration
@@ -263,21 +286,19 @@ impl Engine {
             return Err(ChangeError::Rejected("condition_overflow"));
         }
         let costs = calibration.wood_cost_per_checkpoint.clone();
-        let minutes = u64::from(calibration.checkpoint_minutes);
         let plan = self
             .repair_plan(actor, &costs[usize::from(completed)..])
             .ok_or(ChangeError::Rejected("insufficient_wood"))?;
         let mut full_plan = vec![vec![]; usize::from(completed)];
         full_plan.extend(plan);
-        let due = self
-            .now
-            .checked_add(minutes)
-            .ok_or(ChangeError::Rejected("time_overflow"))?;
-        if self.scheduled.next_sequence().checked_add(1).is_none()
-            || self.next_event_sequence.checked_add(1).is_none()
-        {
-            return Err(ChangeError::Rejected("sequence_exhausted"));
-        }
+        let due = stage_capacity(
+            self.now,
+            remaining,
+            calibration.checkpoint_minutes,
+            self.next_event_sequence,
+            self.scheduled.next_sequence().value(),
+        )
+        .ok_or(ChangeError::Rejected("stage_capacity_exhausted"))?;
         self.scheduled
             .schedule_logged(
                 self.now,
@@ -531,5 +552,19 @@ impl Engine {
                 .map_err(EngineError::Schedule)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn stage_capacity_checks_time_and_allocators_at_the_boundary() {
+        let max = u64::MAX;
+        assert!(stage_capacity(SimMinute::new(max - 120), 2, 60, max - 4, max - 2).is_some());
+        assert!(stage_capacity(SimMinute::new(max - 119), 2, 60, 0, 0).is_none());
+        assert!(stage_capacity(SimMinute::new(0), 2, 60, max - 3, 0).is_none());
+        assert!(stage_capacity(SimMinute::new(0), 2, 60, 0, max - 1).is_none());
     }
 }
