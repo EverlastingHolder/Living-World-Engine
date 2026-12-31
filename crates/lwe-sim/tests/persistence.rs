@@ -5,7 +5,8 @@ use lwe_sim::engine::{Engine, EventId, InputTraceRecord, WorldEventKind};
 use lwe_sim::fixture::load_old_crossing_v0;
 use lwe_sim::model::{ActorId, RequestId, RouteId, WorldState};
 use lwe_sim::persistence::{
-    decode_inputs_jsonl, decode_snapshot, encode_events_jsonl, encode_inputs_jsonl, encode_snapshot,
+    SnapshotError, decode_inputs_jsonl, decode_snapshot, encode_events_jsonl, encode_inputs_jsonl,
+    encode_snapshot,
 };
 use lwe_sim::runtime::SimMinute;
 use sha2::{Digest, Sha256};
@@ -102,8 +103,8 @@ fn snapshot_round_trip_preserves_transit_events_diagnostics_and_interleaved_inpu
     let engine = engine_in_transit();
     let encoded = encode_snapshot(&engine).expect("engine snapshot encodes");
     let value: serde_json::Value = serde_json::from_str(&encoded).expect("snapshot is JSON");
-    assert_eq!(value["schema_version"], "lwe.snapshot.v3");
-    assert_eq!(value["engine_ruleset_version"], "lwe-m1-rules-v3");
+    assert_eq!(value["schema_version"], "lwe.snapshot.v4");
+    assert_eq!(value["engine_ruleset_version"], "lwe-m2-rules-v4");
     assert!(value["scheduled_queue"].is_array());
     assert!(value.get("scheduled").is_none());
     assert_eq!(
@@ -188,6 +189,27 @@ fn snapshot_restore_rejects_wrong_event_hash_cursor_schema_and_unknown_fields() 
     let mut unknown_field: serde_json::Value = serde_json::from_str(&encoded).unwrap();
     unknown_field["unrecognized_state"] = serde_json::json!(true);
     assert!(decode_snapshot(&unknown_field.to_string()).is_err());
+}
+
+#[test]
+fn snapshot_restore_rejects_previous_schema_and_ruleset_at_the_version_boundary() {
+    let encoded = encode_snapshot(&engine_in_transit()).expect("current snapshot encodes");
+    let current: serde_json::Value = serde_json::from_str(&encoded).expect("snapshot is JSON");
+
+    let mut previous_schema = current.clone();
+    previous_schema["schema_version"] = serde_json::json!("lwe.snapshot.v3");
+    previous_schema["engine_ruleset_version"] = serde_json::json!("lwe-m1-rules-v3");
+    assert!(matches!(
+        decode_snapshot(&previous_schema.to_string()),
+        Err(SnapshotError::UnsupportedSchemaVersion(version)) if version == "lwe.snapshot.v3"
+    ));
+
+    let mut previous_rules = current;
+    previous_rules["engine_ruleset_version"] = serde_json::json!("lwe-m1-rules-v3");
+    assert!(matches!(
+        decode_snapshot(&previous_rules.to_string()),
+        Err(SnapshotError::UnsupportedRulesetVersion(version)) if version == "lwe-m1-rules-v3"
+    ));
 }
 
 #[test]

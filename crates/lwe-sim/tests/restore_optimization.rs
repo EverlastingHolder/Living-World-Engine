@@ -20,11 +20,11 @@ fn recalculate_event_prefix_hash(snapshot: &mut serde_json::Value) {
 #[test]
 fn snapshot_rejects_duplicate_schema_version_even_when_values_match() {
     let encoded = valid_snapshot();
-    let field = "\"schema_version\":\"lwe.snapshot.v3\",";
+    let field = "\"schema_version\":\"lwe.snapshot.v4\",";
     assert_eq!(encoded.matches(field).count(), 1);
     let duplicate = encoded.replacen(
         field,
-        "\"schema_version\":\"lwe.snapshot.v3\",\"schema_version\":\"lwe.snapshot.v3\",",
+        "\"schema_version\":\"lwe.snapshot.v4\",\"schema_version\":\"lwe.snapshot.v4\",",
         1,
     );
 
@@ -34,11 +34,11 @@ fn snapshot_rejects_duplicate_schema_version_even_when_values_match() {
 #[test]
 fn snapshot_rejects_conflicting_duplicate_schema_version() {
     let encoded = valid_snapshot();
-    let field = "\"schema_version\":\"lwe.snapshot.v3\",";
+    let field = "\"schema_version\":\"lwe.snapshot.v4\",";
     assert_eq!(encoded.matches(field).count(), 1);
     let duplicate = encoded.replacen(
         field,
-        "\"schema_version\":\"lwe.snapshot.v2\",\"schema_version\":\"lwe.snapshot.v3\",",
+        "\"schema_version\":\"lwe.snapshot.v2\",\"schema_version\":\"lwe.snapshot.v4\",",
         1,
     );
 
@@ -58,11 +58,11 @@ fn snapshot_rejects_duplicate_nested_bootstrap_field() {
 #[test]
 fn snapshot_accepts_schema_version_after_other_top_level_fields() {
     let encoded = valid_snapshot();
-    let field = "\"schema_version\":\"lwe.snapshot.v3\",";
+    let field = "\"schema_version\":\"lwe.snapshot.v4\",";
     assert_eq!(encoded.matches(field).count(), 1);
     let without_version = encoded.replacen(field, "", 1);
     let reordered = format!(
-        "{},\"schema_version\":\"lwe.snapshot.v3\"}}",
+        "{},\"schema_version\":\"lwe.snapshot.v4\"}}",
         without_version.trim_end_matches('}')
     );
 
