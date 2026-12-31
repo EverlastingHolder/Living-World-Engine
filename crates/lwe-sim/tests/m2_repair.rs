@@ -314,3 +314,60 @@ fn two_funded_workers_cannot_apply_one_stage_twice() {
     assert_eq!(event_count(&e, "repair_checkpoint"), 4);
     assert_eq!(event_count(&e, "repair_stage_completed"), 1);
 }
+
+#[test]
+fn repair_requires_time_for_entire_stage() {
+    let mut e = funded_builder();
+    advance(&mut e, u64::MAX - 60);
+    rejected(start(&mut e, "TOO_LATE", "N1"));
+    advance(&mut e, u64::MAX);
+    assert_eq!((condition(&e), wood(&e), held_wood(&e, "N1")), (40, 12, 6));
+    assert_eq!(event_count(&e, "repair_checkpoint"), 0);
+    assert_eq!(event_count(&e, "repair_stage_completed"), 0);
+    assert_eq!(event_count(&e, "repair_interrupted"), 0);
+
+    let mut e = funded_builder();
+    advance(&mut e, u64::MAX - 240);
+    let request = repair_request(&e, "EXACT", "N1");
+    scheduled(e.submit(request.clone()).unwrap());
+    advance(&mut e, u64::MAX);
+    assert_eq!((condition(&e), wood(&e), held_wood(&e, "N1")), (60, 9, 3));
+    assert_eq!(event_count(&e, "repair_checkpoint"), 4);
+    assert_eq!(event_count(&e, "repair_stage_completed"), 1);
+    terminal(replay(&mut e, &request), Disposition::Succeeded);
+}
+
+fn interrupted_with_two_checkpoints() -> Engine {
+    let mut e = funded_builder();
+    scheduled(start(&mut e, "START", "N1"));
+    advance(&mut e, 120);
+    for (id, route, arrival) in [("OUT", "ROUTE_AF", 240), ("BACK", "ROUTE_AF", 360)] {
+        let p = ProposedInteraction::begin_travel(
+            RequestId::new(id),
+            ActorId::new("N1"),
+            RouteId::new(route),
+            e.now(),
+        );
+        assert_eq!(resolve(&mut e, p).disposition, Disposition::Succeeded);
+        advance(&mut e, arrival);
+    }
+    assert_eq!(status(&e), RepairStatus::Interrupted);
+    e
+}
+
+#[test]
+fn resume_requires_time_only_for_remaining_checkpoints() {
+    let mut late = interrupted_with_two_checkpoints();
+    advance(&mut late, u64::MAX - 119);
+    rejected(start(&mut late, "LATE", "N1"));
+    advance(&mut late, u64::MAX);
+    assert_eq!((condition(&late), wood(&late)), (50, 10));
+    assert_eq!(event_count(&late, "repair_checkpoint"), 2);
+
+    let mut exact = interrupted_with_two_checkpoints();
+    advance(&mut exact, u64::MAX - 120);
+    scheduled(start(&mut exact, "EXACT", "N1"));
+    advance(&mut exact, u64::MAX);
+    assert_eq!((condition(&exact), wood(&exact)), (60, 9));
+    assert_eq!(event_count(&exact, "repair_checkpoint"), 4);
+}
