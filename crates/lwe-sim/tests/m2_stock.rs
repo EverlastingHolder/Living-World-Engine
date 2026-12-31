@@ -257,4 +257,11 @@ fn restored_history_accepts_later_transfers_of_the_same_lot() {
     assert_eq!(restored.world(), engine.world());
     assert_eq!(restored.events(), engine.events());
     assert_eq!(encode_snapshot(&restored).unwrap(), encoded);
+
+    let mut forged: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+    forged["world_facts"]["stock_lots"]["LOT_P_WOOD"]["holder_id"] = json!("N3");
+    assert!(matches!(
+        decode_snapshot(&forged.to_string()),
+        Err(lwe_sim::persistence::SnapshotError::EngineRestore(cause)) if cause == "InvalidEventLog"
+    ));
 }
