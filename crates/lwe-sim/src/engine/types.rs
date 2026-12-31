@@ -43,6 +43,10 @@ pub enum WorldEventKind {
         destination: crate::model::LocationId,
         arrival_minute: SimMinute,
     },
+    TravelBlocked {
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+    },
     TravelArrived {
         actor_id: ActorId,
         route_id: RouteId,
@@ -75,6 +79,7 @@ pub struct WorldEvent {
 pub enum Disposition {
     Succeeded,
     RejectedBeforeAttempt,
+    AttemptFailed,
     UnsupportedByCurrentModel,
 }
 

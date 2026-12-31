@@ -15,6 +15,12 @@ pub(super) struct TransitArrivalTask {
 /// Closed internal change set: only the currently modeled M1 rules can construct these values.
 #[derive(Clone)]
 pub(super) enum ValidatedChange {
+    TravelBlocked {
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+    },
     BeginTravel {
         request_id: RequestId,
         actor_id: ActorId,
@@ -46,6 +52,14 @@ pub(super) enum ValidatedChange {
 }
 
 pub(super) enum PreparedChange {
+    TravelBlocked {
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        obstacle_id: crate::model::StructureId,
+        event_id: EventId,
+        next_event_sequence: u64,
+    },
     BeginTravel {
         request_id: RequestId,
         actor_id: ActorId,
@@ -100,6 +114,47 @@ impl Engine {
 
     fn prepare_change(&self, change: ValidatedChange) -> Result<PreparedChange, &'static str> {
         match change {
+            ValidatedChange::TravelBlocked {
+                request_id,
+                actor_id,
+                route_id,
+                obstacle_id,
+            } => {
+                let Some(actor) = self.world.actor(&actor_id) else {
+                    return Err("actor_not_found");
+                };
+                let Position::AtLocation(location) = &actor.position else {
+                    return Err("actor_not_at_a_location");
+                };
+                let Some(route) = self.world.route(&route_id) else {
+                    return Err("route_not_found");
+                };
+                if &route.from != location && !(route.bidirectional && &route.to == location) {
+                    return Err("route_does_not_start_here");
+                }
+                let Some(requirement) = &route.requirement else {
+                    return Err("route_not_blocked");
+                };
+                let Some((condition, _)) = self.world.structure_condition(&obstacle_id) else {
+                    return Err("route_not_blocked");
+                };
+                if requirement.object_id != obstacle_id
+                    || condition >= requirement.minimum_condition
+                {
+                    return Err("route_not_blocked");
+                }
+                let Some(next_event_sequence) = self.next_event_sequence.checked_add(1) else {
+                    return Err("event_id_sequence_exhausted");
+                };
+                Ok(PreparedChange::TravelBlocked {
+                    request_id,
+                    actor_id,
+                    route_id,
+                    obstacle_id,
+                    event_id: EventId::new(self.next_event_sequence),
+                    next_event_sequence,
+                })
+            }
             ValidatedChange::BeginTravel {
                 request_id,
                 actor_id,
@@ -273,6 +328,28 @@ impl Engine {
         journal: &mut AdvanceJournal,
     ) -> Result<EventId, EngineError> {
         let event = match change {
+            PreparedChange::TravelBlocked {
+                request_id,
+                actor_id,
+                route_id,
+                obstacle_id,
+                event_id,
+                next_event_sequence,
+            } => {
+                self.next_event_sequence = next_event_sequence;
+                WorldEvent {
+                    id: event_id,
+                    at_minute: self.now,
+                    origin: CausalOrigin::ActorAction,
+                    actor_id: Some(actor_id),
+                    request_id: Some(request_id),
+                    parent_event_ids: Vec::new(),
+                    kind: WorldEventKind::TravelBlocked {
+                        route_id,
+                        obstacle_id,
+                    },
+                }
+            }
             PreparedChange::BeginTravel {
                 request_id,
                 actor_id,

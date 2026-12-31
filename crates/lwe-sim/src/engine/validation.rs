@@ -271,6 +271,8 @@ pub(super) fn validate_events(
                     &record.status,
                     RequestStatus::Resolved(resolution)
                         if resolution.disposition == Disposition::Succeeded
+                            || (resolution.disposition == Disposition::AttemptFailed
+                                && matches!(event.kind, WorldEventKind::TravelBlocked { .. }))
                 )
             {
                 return Err(EngineError::InvalidEventLog);
@@ -364,13 +366,13 @@ fn validate_current_event_producer(
                         destination,
                         arrival_minute,
                     },
-                    "begin_travel",
+                    "begin_travel" | "attempt_travel",
                 ) => {
                     if record
                         .proposal
                         .method_hint
                         .as_deref()
-                        .is_some_and(|method| method != "begin_travel")
+                        .is_some_and(|method| method != effect.kind)
                     {
                         return Err(EngineError::InvalidEventLog);
                     }
@@ -398,6 +400,41 @@ fn validate_current_event_producer(
                         if condition < requirement.minimum_condition {
                             return Err(EngineError::InvalidEventLog);
                         }
+                    }
+                }
+                (
+                    WorldEventKind::TravelBlocked {
+                        route_id,
+                        obstacle_id,
+                    },
+                    "attempt_travel",
+                ) => {
+                    let Ok(payload) =
+                        serde_json::from_value::<TravelPayload>(effect.payload.clone())
+                    else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    let Some(route) = world.route(route_id) else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    let Some(requirement) = &route.requirement else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    let Some((condition, _)) = world.structure_condition(obstacle_id) else {
+                        return Err(EngineError::InvalidEventLog);
+                    };
+                    if record
+                        .proposal
+                        .method_hint
+                        .as_deref()
+                        .is_some_and(|method| method != effect.kind)
+                        || payload.route_id != *route_id
+                        || requirement.object_id != *obstacle_id
+                        || condition >= requirement.minimum_condition
+                        || !event.parent_event_ids.is_empty()
+                        || !matches!(&record.status, RequestStatus::Resolved(result) if result.disposition == Disposition::AttemptFailed)
+                    {
+                        return Err(EngineError::InvalidEventLog);
                     }
                 }
                 (

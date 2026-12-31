@@ -124,6 +124,18 @@ impl ProposedInteraction {
         }
     }
 
+    pub fn attempt_travel(
+        request_id: RequestId,
+        actor_id: ActorId,
+        route_id: RouteId,
+        submitted_at_minute: SimMinute,
+    ) -> Self {
+        let mut proposal = Self::begin_travel(request_id, actor_id, route_id, submitted_at_minute);
+        proposal.desired_effects[0].kind = "attempt_travel".to_owned();
+        proposal.method_hint = Some("attempt_travel".to_owned());
+        proposal
+    }
+
     pub fn transfer_possession(
         request_id: RequestId,
         actor_id: ActorId,

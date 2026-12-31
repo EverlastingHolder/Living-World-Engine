@@ -18,8 +18,8 @@ use crate::events::{
 use crate::model::{RequestId, WorldState};
 use crate::runtime::{Scheduled, SchedulerState, Sequence, SimMinute};
 
-const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v3";
-pub const ENGINE_RULESET_VERSION: &str = "lwe-m1-rules-v3";
+const SNAPSHOT_SCHEMA_VERSION: &str = "lwe.snapshot.v4";
+pub const ENGINE_RULESET_VERSION: &str = "lwe-m2-rules-v4";
 
 #[derive(Debug)]
 pub enum SnapshotError {

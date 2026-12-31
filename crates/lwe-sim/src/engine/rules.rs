@@ -14,11 +14,11 @@ impl Engine {
         }
         let effect = &proposal.desired_effects[0];
         match effect.kind.as_str() {
-            "begin_travel" => {
+            "begin_travel" | "attempt_travel" => {
                 if proposal
                     .method_hint
                     .as_deref()
-                    .is_some_and(|method| method != "begin_travel")
+                    .is_some_and(|method| method != effect.kind)
                 {
                     return Ok(
                         self.unsupported(proposal.request_id, "method is not supported for travel")
@@ -28,7 +28,8 @@ impl Engine {
                 else {
                     return Ok(self.rejected(proposal.request_id, "invalid_travel_payload"));
                 };
-                self.begin_travel(proposal, payload, journal)
+                let attempted = effect.kind == "attempt_travel";
+                self.begin_travel(proposal, payload, attempted, journal)
             }
             "owner_authorized_possession_transfer" => {
                 if proposal
@@ -55,6 +56,7 @@ impl Engine {
         &mut self,
         proposal: ProposedInteraction,
         payload: TravelPayload,
+        attempted: bool,
         journal: &mut AdvanceJournal,
     ) -> Result<OperationResolution, EngineError> {
         let Some(actor) = self.world.actor(&proposal.actor_id) else {
@@ -82,7 +84,29 @@ impl Engine {
                 return Ok(self.rejected(proposal.request_id, "route_unavailable"));
             };
             if condition < requirement.minimum_condition {
-                return Ok(self.rejected(proposal.request_id, "route_unavailable"));
+                if !attempted {
+                    return Ok(self.rejected(proposal.request_id, "route_unavailable"));
+                }
+                let request_id = proposal.request_id.clone();
+                return match self.commit_validated_change(
+                    ValidatedChange::TravelBlocked {
+                        request_id: request_id.clone(),
+                        actor_id: proposal.actor_id,
+                        route_id: route.id.clone(),
+                        obstacle_id: requirement.object_id.clone(),
+                    },
+                    journal,
+                ) {
+                    Ok(event_ids) => Ok(OperationResolution {
+                        request_id,
+                        disposition: Disposition::AttemptFailed,
+                        event_ids,
+                        actor_feedback: "The route is blocked here.".to_owned(),
+                        diagnostic_cause: Some("route_unavailable".to_owned()),
+                    }),
+                    Err(ChangeError::Rejected(cause)) => Ok(self.rejected(request_id, cause)),
+                    Err(ChangeError::Fatal(error)) => Err(error),
+                };
             }
         }
         let Some(arrival_minute) = self.now.checked_add(route.duration_minutes.value()) else {
