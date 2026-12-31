@@ -1,7 +1,7 @@
 use lwe_sim::bootstrap::{
     AgentPrivateState, BootstrapMetadata, ScenarioMetadata, WorldBootstrap, WorldConfig,
 };
-use lwe_sim::engine::{Engine, EventId, InputTraceRecord, WorldEventKind};
+use lwe_sim::engine::{Engine, InputTraceRecord};
 use lwe_sim::fixture::load_old_crossing_v0;
 use lwe_sim::model::{ActorId, RequestId, RouteId, WorldState};
 use lwe_sim::persistence::{
@@ -130,7 +130,7 @@ fn snapshot_round_trip_preserves_transit_events_diagnostics_and_interleaved_inpu
 }
 
 #[test]
-fn pending_arrival_uses_explicit_start_event_id_when_reserved_id_has_a_gap() {
+fn snapshot_rejects_arrival_reservation_not_allocated_by_its_departure() {
     let mut value: serde_json::Value =
         serde_json::from_str(&encode_snapshot(&engine_in_transit()).unwrap()).unwrap();
     let arrival_task = &mut value["scheduled_queue"][0]["payload"]["payload"];
@@ -138,18 +138,10 @@ fn pending_arrival_uses_explicit_start_event_id_when_reserved_id_has_a_gap() {
     arrival_task["arrival_event_id"] = serde_json::json!(5);
     value["next_event_sequence"] = serde_json::json!(6);
 
-    let mut engine = decode_snapshot(&value.to_string())
-        .expect("snapshot with a valid reserved-ID gap restores");
-    engine
-        .advance_to(SimMinute::new(300))
-        .expect("the scheduled arrival completes");
-    let arrival = engine
-        .events()
-        .iter()
-        .find(|event| matches!(&event.kind, WorldEventKind::TravelArrived { .. }))
-        .expect("arrival event is recorded");
-    assert_eq!(arrival.id, EventId::new(5));
-    assert_eq!(arrival.parent_event_ids, vec![EventId::new(0)]);
+    assert!(matches!(
+        decode_snapshot(&value.to_string()),
+        Err(SnapshotError::EngineRestore(cause)) if cause == "InvalidEventLog"
+    ));
 }
 
 #[test]
