@@ -4,6 +4,8 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EngineState {
+    pub repairs: BTreeMap<crate::model::StructureId, RepairWork>,
+    pub grants: BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: WorldBootstrap,
     pub agent_private_state: AgentPrivateState,
     pub world: WorldState,
@@ -23,6 +25,8 @@ pub(crate) struct EngineState {
 /// Borrowed snapshot view used by persistence without cloning the world or history.
 #[derive(Serialize)]
 pub(crate) struct EngineStateRef<'a> {
+    pub repairs: &'a BTreeMap<crate::model::StructureId, RepairWork>,
+    pub grants: &'a BTreeMap<StockLotId, ConsumptionGrant>,
     pub bootstrap: &'a WorldBootstrap,
     pub agent_private_state: &'a AgentPrivateState,
     pub world: &'a WorldState,
@@ -43,6 +47,8 @@ pub(crate) struct EngineStateRef<'a> {
 impl Engine {
     pub(crate) fn snapshot_ref(&self) -> EngineStateRef<'_> {
         EngineStateRef {
+            repairs: &self.repairs,
+            grants: &self.consumption_grants,
             bootstrap: &self.bootstrap,
             agent_private_state: &self.agent_private_state,
             world: &self.world,
@@ -64,6 +70,8 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn snapshot_state(&self) -> EngineState {
         EngineState {
+            repairs: self.repairs.clone(),
+            grants: self.consumption_grants.clone(),
             bootstrap: self.bootstrap.clone(),
             agent_private_state: self.agent_private_state.clone(),
             world: self.world.clone(),
@@ -128,7 +136,9 @@ impl Engine {
                 .apply_input_record(record.clone())
                 .map_err(|_| EngineError::InvalidInputTrace)?;
         }
-        if replay.now != state.now
+        if replay.repairs != state.repairs
+            || replay.consumption_grants != state.grants
+            || replay.now != state.now
             || replay.world != state.world
             || replay.scheduled.next_sequence() != scheduled.next_sequence()
             || !replay.scheduled.iter().eq(scheduled.iter())
@@ -152,6 +162,8 @@ impl Engine {
             .map(|(index, event)| (event.id, index))
             .collect();
         Ok(Self {
+            repairs: state.repairs,
+            consumption_grants: state.grants,
             bootstrap: state.bootstrap,
             agent_private_state: state.agent_private_state,
             world: state.world,

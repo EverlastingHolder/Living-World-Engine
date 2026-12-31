@@ -31,6 +31,16 @@ impl Engine {
                 let attempted = effect.kind == "attempt_travel";
                 self.begin_travel(proposal, payload, attempted, journal)
             }
+            "start_repair" | "grant_consumption" | "revoke_consumption" => {
+                if proposal
+                    .method_hint
+                    .as_deref()
+                    .is_some_and(|method| method != effect.kind)
+                {
+                    return Ok(self.unsupported(proposal.request_id, "unsupported repair method"));
+                }
+                self.repair_action(proposal, journal)
+            }
             "offer_gift" | "accept_offer" | "cancel_offer" | "take_possession" => {
                 if proposal
                     .method_hint

@@ -53,6 +53,31 @@ pub enum WorldEventKind {
         origin: crate::model::LocationId,
         destination: crate::model::LocationId,
     },
+    RepairStarted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    RepairCheckpoint {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+        checkpoint: u16,
+    },
+    RepairStageCompleted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    RepairInterrupted {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
+    ConsumptionGranted {
+        holder_id: ActorId,
+        lot_id: StockLotId,
+    },
+    ConsumptionRevoked {
+        holder_id: ActorId,
+        lot_id: StockLotId,
+    },
     GiftOffered {
         recipient_id: ActorId,
         lot_id: StockLotId,
@@ -101,6 +126,7 @@ pub enum Disposition {
     Succeeded,
     RejectedBeforeAttempt,
     AttemptFailed,
+    Interrupted,
     UnsupportedByCurrentModel,
 }
 
@@ -118,6 +144,7 @@ pub struct OperationResolution {
 #[serde(tag = "status", content = "result", rename_all = "snake_case")]
 pub enum SubmitOutcome {
     Pending { request_id: RequestId },
+    Scheduled { request_id: RequestId },
     Resolved(OperationResolution),
 }
 
@@ -135,6 +162,10 @@ pub struct DiagnosticRecord {
 #[serde(tag = "kind", content = "payload", rename_all = "snake_case")]
 pub(crate) enum EngineTask {
     Input(ProposedInteraction),
+    RepairCheckpoint {
+        structure_id: crate::model::StructureId,
+        generation: u64,
+    },
     TransitArrival {
         request_id: RequestId,
         actor_id: ActorId,
@@ -152,6 +183,7 @@ pub(crate) enum EngineTask {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RequestStatus {
     Pending,
+    Scheduled(OperationResolution),
     Resolved(OperationResolution),
 }
 

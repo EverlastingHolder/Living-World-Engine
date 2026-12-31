@@ -485,7 +485,7 @@ impl Engine {
         Ok(id)
     }
 
-    fn append_event(&mut self, event: WorldEvent, journal: &mut AdvanceJournal) {
+    pub(super) fn append_event(&mut self, event: WorldEvent, journal: &mut AdvanceJournal) {
         let index = self.events.len();
         journal.appended_event_ids.push(event.id);
         self.event_index.insert(event.id, index);

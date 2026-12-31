@@ -136,6 +136,53 @@ impl ProposedInteraction {
         proposal
     }
 
+    pub fn start_repair(
+        request_id: RequestId,
+        actor_id: ActorId,
+        structure_id: StructureId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "start_repair",
+            serde_json::json!({"structure_id":structure_id}),
+            at,
+        )
+    }
+
+    pub fn grant_consumption(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "grant_consumption",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id}),
+            at,
+        )
+    }
+
+    pub fn revoke_consumption(
+        request_id: RequestId,
+        actor_id: ActorId,
+        holder_id: ActorId,
+        lot_id: StockLotId,
+        at: SimMinute,
+    ) -> Self {
+        Self::stock_proposal(
+            request_id,
+            actor_id,
+            "revoke_consumption",
+            serde_json::json!({"holder_id":holder_id,"lot_id":lot_id}),
+            at,
+        )
+    }
+
     pub fn offer_gift(
         request_id: RequestId,
         actor_id: ActorId,
@@ -337,6 +384,20 @@ pub struct StockLot {
     pub legal_owner_id: EntityId,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairCalibration {
+    pub subject_id: StructureId,
+    pub stage_count: u16,
+    pub checkpoint_minutes: u16,
+    pub checkpoints_per_stage: u16,
+    pub wood_cost_per_checkpoint: Vec<u64>,
+    pub condition_gain_per_checkpoint: u16,
+    pub condition_threshold_to_start_next_stage: u16,
+    pub max_condition: u16,
+    pub work_requires_actor_present: bool,
+}
+
 /// Authoritative facts. Fields are private so callers cannot bypass validation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct WorldState {
@@ -346,6 +407,7 @@ pub struct WorldState {
     structures: BTreeMap<StructureId, Structure>,
     actors: BTreeMap<ActorId, Actor>,
     stock_lots: BTreeMap<StockLotId, StockLot>,
+    repair_calibrations: BTreeMap<StructureId, RepairCalibration>,
 }
 
 impl WorldState {
@@ -361,6 +423,7 @@ impl WorldState {
     ) -> Result<Self, WorldValidationError> {
         let state = Self {
             entities: BTreeSet::new(),
+            repair_calibrations: BTreeMap::new(),
             locations: unique_by_id(locations, |item| item.id.clone())?,
             routes: unique_by_id(routes, |item| item.id.clone())?,
             structures: unique_by_id(structures, |item| item.id.clone())?,
@@ -423,6 +486,54 @@ impl WorldState {
         self.stock_lots.get(id)
     }
 
+    pub fn repair_calibration(&self, id: &StructureId) -> Option<&RepairCalibration> {
+        self.repair_calibrations.get(id)
+    }
+
+    pub(crate) fn install_repair_calibration(
+        &mut self,
+        calibration: RepairCalibration,
+    ) -> Result<(), WorldValidationError> {
+        let id = calibration.subject_id.clone();
+        if self.repair_calibrations.contains_key(&id)
+            || !self.valid_repair_calibration(&id, &calibration)
+        {
+            return Err(WorldValidationError::InvalidRepairCalibration(id));
+        }
+        self.repair_calibrations.insert(id, calibration);
+        Ok(())
+    }
+
+    fn valid_repair_calibration(&self, id: &StructureId, c: &RepairCalibration) -> bool {
+        self.structures.get(id).is_some_and(|s| {
+            &c.subject_id == id
+                && c.stage_count > 0
+                && c.checkpoint_minutes > 0
+                && c.checkpoints_per_stage > 0
+                && c.condition_gain_per_checkpoint > 0
+                && c.wood_cost_per_checkpoint.len() == usize::from(c.checkpoints_per_stage)
+                && c.max_condition == s.max_condition
+                && c.condition_threshold_to_start_next_stage <= c.max_condition
+                && self.routes.contains_key(&s.spans_route_id)
+        })
+    }
+
+    pub(crate) fn replace_structure_condition_for_engine(
+        &mut self,
+        id: &StructureId,
+        condition: u16,
+    ) -> Option<u16> {
+        let structure = self.structures.get_mut(id)?;
+        if condition > structure.max_condition {
+            return None;
+        }
+        Some(std::mem::replace(&mut structure.condition, condition))
+    }
+
+    pub(crate) fn structure(&self, id: &StructureId) -> Option<&Structure> {
+        self.structures.get(id)
+    }
+
     pub fn structure_condition(&self, id: &StructureId) -> Option<(u16, u16)> {
         self.structures
             .get(id)
@@ -437,6 +548,11 @@ impl WorldState {
     }
 
     pub(crate) fn validate(&self) -> Result<(), WorldValidationError> {
+        for (id, calibration) in &self.repair_calibrations {
+            if !self.valid_repair_calibration(id, calibration) {
+                return Err(WorldValidationError::InvalidRepairCalibration(id.clone()));
+            }
+        }
         let mut expected_entities = BTreeSet::new();
         let typed_ids = self
             .locations
@@ -628,6 +744,7 @@ fn unique_by_id<K: Ord, V>(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorldValidationError {
+    InvalidRepairCalibration(StructureId),
     DuplicateTypedId,
     EmptyEntityId,
     EntityIndexMismatch,

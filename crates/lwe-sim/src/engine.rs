@@ -1,6 +1,7 @@
 //! Authoritative simulation engine coordinator.
 
 mod changes;
+mod repair;
 mod rules;
 mod state;
 mod stock;
@@ -11,6 +12,8 @@ mod types;
 mod validation;
 
 use changes::{ChangeError, TransitArrivalTask, ValidatedChange};
+pub(crate) use repair::ConsumptionGrant;
+pub use repair::{RepairStatus, RepairWork};
 use rules::{TransferPayload, TravelPayload};
 pub(crate) use state::{EngineState, EngineStateRef};
 use transaction::{AdvanceJournal, EngineUndo};
@@ -50,6 +53,8 @@ pub struct Engine {
     next_event_sequence: u64,
     diagnostics: Vec<DiagnosticRecord>,
     next_generated_lot_id: u64,
+    repairs: BTreeMap<crate::model::StructureId, RepairWork>,
+    consumption_grants: BTreeMap<StockLotId, ConsumptionGrant>,
 }
 
 impl Engine {
@@ -83,6 +88,8 @@ impl Engine {
             next_event_sequence: 0,
             diagnostics: Vec::new(),
             next_generated_lot_id: 0,
+            repairs: BTreeMap::new(),
+            consumption_grants: BTreeMap::new(),
         })
     }
 
@@ -145,6 +152,9 @@ impl Engine {
                 RequestStatus::Pending => SubmitOutcome::Pending {
                     request_id: proposal.request_id,
                 },
+                RequestStatus::Scheduled(_) => SubmitOutcome::Scheduled {
+                    request_id: proposal.request_id,
+                },
                 RequestStatus::Resolved(resolution) => SubmitOutcome::Resolved(resolution.clone()),
             });
         }
@@ -177,6 +187,11 @@ impl Engine {
                 .request_ledger
                 .get(&proposal.request_id)
                 .ok_or(EngineError::CorruptRequestLedger)?;
+            if matches!(record.status, RequestStatus::Scheduled(_)) {
+                return Ok(SubmitOutcome::Scheduled {
+                    request_id: proposal.request_id,
+                });
+            }
             if let RequestStatus::Resolved(resolution) = &record.status {
                 return Ok(SubmitOutcome::Resolved(resolution.clone()));
             }
@@ -208,6 +223,10 @@ impl Engine {
             self.now = task.due;
             let result = match task.payload {
                 EngineTask::Input(proposal) => self.process_input(proposal, &mut journal),
+                EngineTask::RepairCheckpoint {
+                    structure_id,
+                    generation,
+                } => self.repair_checkpoint(structure_id, generation, &mut journal),
                 EngineTask::TransitArrival {
                     request_id,
                     actor_id,
@@ -253,10 +272,17 @@ impl Engine {
                 request_id: proposal.request_id.clone(),
                 previous: record.status.clone(),
             });
-            record.status = RequestStatus::Resolved(resolution.clone());
+            record.status = if self.repairs.values().any(|work| {
+                work.request_id == proposal.request_id && work.status == RepairStatus::Scheduled
+            }) {
+                RequestStatus::Scheduled(resolution.clone())
+            } else {
+                RequestStatus::Resolved(resolution.clone())
+            };
         } else {
             return Err(EngineError::CorruptRequestLedger);
         }
+        self.interrupt_invalid_repairs(journal)?;
         self.diagnostics.push(DiagnosticRecord {
             at_minute: self.now,
             request_id: proposal.request_id,
