@@ -2,7 +2,7 @@
 
 **Статус:** инженерное предложение для обсуждения, **не** новое принятое D-решение и **не** новое разрешение на реализацию. Подготовлено после согласования направления композиционной архитектуры.
 
-**Основа:** [VISION.md](VISION.md), [DECISIONS.md](DECISIONS.md) (особенно D-017, D-020–D-032), [COMPOSITION.md](COMPOSITION.md), [WORLD_MODEL.md](WORLD_MODEL.md), [SYSTEMS.md](SYSTEMS.md), [ENGINE_ARCHITECTURE.md](ENGINE_ARCHITECTURE.md), [WORLD_PROPERTIES.md](WORLD_PROPERTIES.md), [WORLD_LAWS_EVOLUTION.md](WORLD_LAWS_EVOLUTION.md), [KNOWLEDGE_RESEARCH_MODEL.md](KNOWLEDGE_RESEARCH_MODEL.md), [AGENT_CREATIVITY.md](AGENT_CREATIVITY.md).  
+**Основа:** [VISION.md](VISION.md), [DECISIONS.md](DECISIONS.md) (особенно D-017, D-020–D-032), [COMPOSITION.md](COMPOSITION.md), [WORLD_MODEL.md](WORLD_MODEL.md), [SYSTEMS.md](SYSTEMS.md), [ENGINE_ARCHITECTURE.md](ENGINE_ARCHITECTURE.md), [WORLD_PROPERTIES.md](WORLD_PROPERTIES.md), [WORLD_LAWS_EVOLUTION.md](WORLD_LAWS_EVOLUTION.md), [KNOWLEDGE_RESEARCH_MODEL.md](KNOWLEDGE_RESEARCH_MODEL.md), [AGENT_CREATIVITY.md](AGENT_CREATIVITY.md).
 **Приоритет источников:** принятые D-решения и проверенные контракты M1/M2 > данная гипотеза. Старые документы не объявляются отменёнными.
 
 **Граница:** карта **всего будущего движка**, включая ещё предлагаемые механизмы. Управляемый M2 подтверждён в пределах [M2_REVIEW.md](M2_REVIEW.md); M3 требует отдельного решения владельца.
